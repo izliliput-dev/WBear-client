@@ -244,27 +244,30 @@ fn sync_ui_from_store(ui: &MainWindow, state: &AppState) {
     for (idx, p) in store.profiles.iter().enumerate() {
         let display_name = format_profile_name(&p.name);
         let is_selected = selected_id.as_deref() == Some(p.id.as_str());
+        let (latency, latency_ms) = match p.latency_ms {
+            Some(Some(ms)) => (format!("{ms} ms"), ms as i32),
+            Some(None) => ("timeout".to_string(), 0),
+            None => (String::new(), -1),
+        };
         if is_selected {
             selected_idx = idx as i32;
             ui.set_active_profile_name(SharedString::from(display_name.clone()));
             ui.set_active_profile_proto(SharedString::from(p.protocol.as_str().to_uppercase()));
+            ui.set_active_profile_latency(SharedString::from(latency.clone()));
+            ui.set_active_profile_latency_ms(latency_ms);
         }
         names.push(SharedString::from(format!(
             "{} ({})",
             display_name,
             p.protocol.as_str().to_uppercase()
         )));
-        let latency = match p.latency_ms {
-            Some(Some(ms)) => format!("{ms} ms"),
-            Some(None) => "timeout".to_string(),
-            None => String::new(),
-        };
         server_items.push(ServerItem {
             id: SharedString::from(p.id.clone()),
             name: SharedString::from(display_name),
             address: SharedString::from(format!("{}:{}", p.server, p.port)),
             protocol: SharedString::from(p.protocol.as_str().to_uppercase()),
             latency: SharedString::from(latency),
+            latency_ms,
             selected: is_selected,
         });
     }
@@ -272,6 +275,8 @@ fn sync_ui_from_store(ui: &MainWindow, state: &AppState) {
     if store.profiles.is_empty() {
         ui.set_active_profile_name(SharedString::from("Нет серверов"));
         ui.set_active_profile_proto(SharedString::from(""));
+        ui.set_active_profile_latency(SharedString::from(""));
+        ui.set_active_profile_latency_ms(-1);
     }
 
     ui.set_server_names(ModelRc::new(VecModel::from(names)));
@@ -1132,6 +1137,12 @@ fn main() -> Result<(), slint::PlatformError> {
         let state = state.clone();
         let h = handle.clone();
         ui.on_ping_all(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_is_pinging() {
+                    return;
+                }
+                ui.set_is_pinging(true);
+            }
             let s = state.clone();
             let u = ui_weak.clone();
             h.spawn(async move {
@@ -1144,6 +1155,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         .map(|p| (p.id.clone(), p.server.clone(), p.port))
                         .collect()
                 };
+                let total = targets.len();
                 let mut tasks = Vec::new();
                 for (id, host, port) in targets {
                     tasks.push(tokio::spawn(async move {
@@ -1152,8 +1164,12 @@ fn main() -> Result<(), slint::PlatformError> {
                     }));
                 }
                 let mut results = Vec::new();
+                let mut ok_count = 0usize;
                 for t in tasks {
                     if let Ok(r) = t.await {
+                        if r.1.is_some() {
+                            ok_count += 1;
+                        }
                         results.push(r);
                     }
                 }
@@ -1168,9 +1184,122 @@ fn main() -> Result<(), slint::PlatformError> {
                 drop(guard);
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = u.upgrade() {
+                        ui.set_is_pinging(false);
+                        ui.set_feedback_is_error(ok_count == 0);
+                        ui.set_feedback_msg(SharedString::from(format!(
+                            "Пинг проверен: {ok_count}/{total} доступно"
+                        )));
                         sync_ui_from_store(&ui, &snapshot);
                     }
                 });
+            });
+        });
+    }
+
+    // Ping a single server by id
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        let h = handle.clone();
+        ui.on_ping_server(move |id| {
+            let id_str = id.to_string();
+            if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_is_pinging() {
+                    return;
+                }
+                ui.set_is_pinging(true);
+            }
+            let s = state.clone();
+            let u = ui_weak.clone();
+            h.spawn(async move {
+                let target = {
+                    let guard = s.lock().await;
+                    guard
+                        .store
+                        .profiles
+                        .iter()
+                        .find(|p| p.id == id_str)
+                        .map(|p| (p.id.clone(), p.server.clone(), p.port))
+                };
+                if let Some((pid, host, port)) = target {
+                    let ms = measure_tcp_latency(&host, port).await;
+                    let mut guard = s.lock().await;
+                    if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
+                        p.latency_ms = Some(ms);
+                    }
+                    save_store(&guard.store);
+                    let snapshot = guard.clone_for_ui();
+                    drop(guard);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u.upgrade() {
+                            ui.set_is_pinging(false);
+                            sync_ui_from_store(&ui, &snapshot);
+                        }
+                    });
+                } else {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u.upgrade() {
+                            ui.set_is_pinging(false);
+                        }
+                    });
+                }
+            });
+        });
+    }
+
+    // Ping the currently selected active server (Dashboard)
+    {
+        let ui_weak = ui.as_weak();
+        let state = state.clone();
+        let h = handle.clone();
+        ui.on_ping_active(move || {
+            if let Some(ui) = ui_weak.upgrade() {
+                if ui.get_is_pinging() {
+                    return;
+                }
+                ui.set_is_pinging(true);
+            }
+            let s = state.clone();
+            let u = ui_weak.clone();
+            h.spawn(async move {
+                let target = {
+                    let guard = s.lock().await;
+                    let target_id = guard
+                        .store
+                        .selected_profile_id
+                        .clone()
+                        .or_else(|| guard.store.profiles.first().map(|p| p.id.clone()));
+                    target_id.and_then(|id| {
+                        guard
+                            .store
+                            .profiles
+                            .iter()
+                            .find(|p| p.id == id)
+                            .map(|p| (p.id.clone(), p.server.clone(), p.port))
+                    })
+                };
+                if let Some((pid, host, port)) = target {
+                    let ms = measure_tcp_latency(&host, port).await;
+                    let mut guard = s.lock().await;
+                    if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
+                        p.latency_ms = Some(ms);
+                    }
+                    save_store(&guard.store);
+                    let snapshot = guard.clone_for_ui();
+                    drop(guard);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u.upgrade() {
+                            ui.set_is_pinging(false);
+                            sync_ui_from_store(&ui, &snapshot);
+                        }
+                    });
+                } else {
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u.upgrade() {
+                            ui.set_is_pinging(false);
+                        }
+                    });
+                }
             });
         });
     }

@@ -98,6 +98,7 @@ export struct ServerItem {
     address: string,
     protocol: string,
     latency: string,
+    latency-ms: int, // -1=unknown, 0=timeout, >0=ms
     selected: bool,
 }
 
@@ -303,6 +304,9 @@ export component MainWindow inherits Window {
     // Active profile & lists
     in-out property <string> active-profile-name: "Не выбран";
     in-out property <string> active-profile-proto: "";
+    in-out property <string> active-profile-latency: "";
+    in-out property <int> active-profile-latency-ms: -1;
+    in-out property <bool> is-pinging: false;
     in-out property <[string]> server-names: [];
     in-out property <int> selected-server-index: -1;
     in-out property <[ServerItem]> servers: [];
@@ -357,6 +361,8 @@ export component MainWindow inherits Window {
     callback paste-to-sub-url();
     callback add-subscription(string, string);
     callback ping-all();
+    callback ping-server(string);
+    callback ping-active();
     callback mode-changed(int);
     callback preset-changed(int);
     callback default-action-changed(int);
@@ -677,7 +683,44 @@ export component MainWindow inherits Window {
                                 alignment: start;
                                 padding: 16px;
                                 spacing: 10px;
-                                Text { text: "Активный сервер"; font-size: 12px; font-weight: 500; color: Theme.on-surface-variant; }
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text {
+                                        text: "Активный сервер";
+                                        font-size: 12px;
+                                        font-weight: 500;
+                                        color: Theme.on-surface-variant;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    if root.active-profile-latency != "": Text {
+                                        text: root.active-profile-latency;
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        vertical-alignment: center;
+                                        color: root.active-profile-latency-ms == 0 ? Theme.error
+                                            : root.active-profile-latency-ms > 400 ? Theme.error
+                                            : root.active-profile-latency-ms >= 150 ? #FFA726
+                                            : #66BB6A;
+                                    }
+                                    Rectangle {
+                                        width: 24px; height: 24px; border-radius: 12px;
+                                        background: ping-active-ta.has-hover ? Theme.surface-highest : transparent;
+                                        ping-active-ta := TouchArea {
+                                            mouse-cursor: pointer;
+                                            enabled: root.servers.length > 0 && !root.is-pinging;
+                                            clicked => { root.ping-active(); }
+                                        }
+                                        Text {
+                                            text: root.is-pinging ? "…" : "⟳";
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            color: Theme.on-surface-variant;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
                                 ComboBox {
                                     model: root.server-names;
                                     current-index: root.selected-server-index;
@@ -823,9 +866,9 @@ export component MainWindow inherits Window {
                                 clicked => { root.import-from-clipboard(); }
                             }
                             M3Button {
-                                label: "Проверить пинг";
+                                label: root.is-pinging ? "Проверка..." : "Проверить пинг";
                                 primary-style: false;
-                                enabled-btn: root.servers.length > 0;
+                                enabled-btn: root.servers.length > 0 && !root.is-pinging;
                                 clicked => { root.ping-all(); }
                             }
                         }
@@ -992,10 +1035,30 @@ export component MainWindow inherits Window {
                                 text: srv.latency;
                                 font-size: 12px;
                                 font-weight: 600;
-                                color: srv.latency == "timeout" ? Theme.error : (srv.selected ? Theme.on-primary-container : Theme.primary);
+                                color: srv.latency-ms == 0 ? Theme.error
+                                    : srv.latency-ms > 400 ? Theme.error
+                                    : srv.latency-ms >= 150 ? #FFA726
+                                    : #66BB6A;
                                 vertical-alignment: center;
                                 min-width: 56px;
                                 horizontal-alignment: right;
+                            }
+
+                            Rectangle {
+                                width: 32px; height: 32px; border-radius: 16px;
+                                background: ping-srv.has-hover ? Theme.secondary-container : transparent;
+                                ping-srv := TouchArea {
+                                    mouse-cursor: pointer;
+                                    enabled: !root.is-pinging;
+                                    clicked => { root.ping-server(srv.id); }
+                                }
+                                Text {
+                                    text: "⟳";
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: ping-srv.has-hover ? Theme.on-secondary-container : Theme.on-surface-variant;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
                             }
 
                             Rectangle {

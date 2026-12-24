@@ -419,7 +419,7 @@ pub async fn measure_tcp_latency(host: &str, port: u16) -> Option<u64> {
     let start = Instant::now();
     let addr = format!("{host}:{port}");
     match tokio::time::timeout(Duration::from_millis(2500), TcpStream::connect(addr)).await {
-        Ok(Ok(_stream)) => Some(start.elapsed().as_millis() as u64),
+        Ok(Ok(_stream)) => Some((start.elapsed().as_millis() as u64).max(1)),
         _ => None,
     }
 }
