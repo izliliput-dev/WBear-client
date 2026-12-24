@@ -100,6 +100,7 @@ impl SingboxRunner {
         config: &Value,
         clash_api_port: u16,
         stats_enabled: Arc<AtomicBool>,
+        window_visible: Arc<AtomicBool>,
         on_status: FStatus,
         on_log: FLog,
         on_traffic: FTraffic,
@@ -215,8 +216,14 @@ impl SingboxRunner {
                 "GET /connections HTTP/1.0\r\nHost: 127.0.0.1:{clash_api_port}\r\n\r\n"
             );
 
+            let mut last_poll = Instant::now();
             loop {
-                tokio::time::sleep(Duration::from_secs(1)).await;
+                let interval = if window_visible.load(Ordering::Relaxed) {
+                    Duration::from_secs(1)
+                } else {
+                    Duration::from_secs(3)
+                };
+                tokio::time::sleep(interval).await;
 
                 // Monitor child exit
                 {
@@ -335,10 +342,14 @@ impl SingboxRunner {
                     // Prune closed connections so memory stays bounded
                     conn_seen.retain(|id, _| active_ids.contains(id));
 
-                    // Account for short-lived connections that opened and closed between 1s ticks
-                    let up_speed = up_total.saturating_sub(last_up);
-                    let down_speed = down_total.saturating_sub(last_down);
-                    let total_delta = up_speed + down_speed;
+                    // Normalize per-second speed by actual elapsed poll interval (1s visible / 3s in tray)
+                    let elapsed_secs = last_poll.elapsed().as_secs_f64().max(1.0);
+                    last_poll = Instant::now();
+                    let up_delta = up_total.saturating_sub(last_up);
+                    let down_delta = down_total.saturating_sub(last_down);
+                    let up_speed = (up_delta as f64 / elapsed_secs) as u64;
+                    let down_speed = (down_delta as f64 / elapsed_secs) as u64;
+                    let total_delta = up_delta + down_delta;
                     let counted_delta = proxy_delta + direct_delta;
                     if total_delta > counted_delta {
                         let missed = total_delta - counted_delta;

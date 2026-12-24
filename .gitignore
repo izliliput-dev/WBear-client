@@ -1,5 +1,4 @@
 target/
-resources/bin/sing-box
 resources/bin/sing-box.exe
 *.log
 .DS_Store

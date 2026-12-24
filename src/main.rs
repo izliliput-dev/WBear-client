@@ -402,6 +402,7 @@ fn start_connection(
                 &config,
                 settings.clash_api_port,
                 stats_enabled,
+                window_visible,
                 move |status, err| {
                     tray.set_connected(status == ConnectionStatus::Connected);
                     let s_clone = state_status.clone();
