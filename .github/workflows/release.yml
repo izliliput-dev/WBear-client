@@ -1,0 +1,202 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v1.0.0)"
+        required: true
+        default: "v1.0.0"
+
+permissions:
+  contents: write
+
+env:
+  SINGBOX_VERSION: "1.11.4"
+
+jobs:
+  build-linux:
+    name: Build Linux (deb + tar.gz)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            pkg-config \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libdbus-1-dev \
+            libfontconfig1-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            libx11-dev \
+            libxcb-render0-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            dpkg-dev
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Package Linux tar.gz and .deb
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="${{ github.event.inputs.tag }}"
+          fi
+          VERSION="${TAG#v}"
+          mkdir -p out dist-linux/resources/bin
+
+          cp target/release/wbear-vpn-rs dist-linux/wbear-vpn-rs
+          cp resources/bin/sing-box dist-linux/resources/bin/sing-box
+          cp packaging/linux/install.sh dist-linux/install.sh
+          cp README.md dist-linux/README.md
+          chmod +x dist-linux/wbear-vpn-rs dist-linux/resources/bin/sing-box dist-linux/install.sh
+
+          tar -C dist-linux -czf "out/wbear-vpn-${TAG}-linux-x86_64.tar.gz" .
+
+          DEB_ROOT="deb-pkg"
+          mkdir -p "${DEB_ROOT}/DEBIAN" \
+                   "${DEB_ROOT}/opt/wbear-vpn/resources/bin" \
+                   "${DEB_ROOT}/usr/local/bin" \
+                   "${DEB_ROOT}/usr/share/applications"
+
+          cp target/release/wbear-vpn-rs "${DEB_ROOT}/opt/wbear-vpn/wbear-vpn-rs"
+          cp resources/bin/sing-box "${DEB_ROOT}/opt/wbear-vpn/resources/bin/sing-box"
+          chmod 755 "${DEB_ROOT}/opt/wbear-vpn/wbear-vpn-rs" "${DEB_ROOT}/opt/wbear-vpn/resources/bin/sing-box"
+          ln -s /opt/wbear-vpn/wbear-vpn-rs "${DEB_ROOT}/usr/local/bin/wbear-vpn-rs"
+
+          cat > "${DEB_ROOT}/usr/share/applications/wbear-vpn.desktop" <<EOF
+          [Desktop Entry]
+          Name=WBear. VPN
+          Comment=VPN client (Rust + Slint + sing-box)
+          Exec=/usr/local/bin/wbear-vpn-rs
+          Terminal=false
+          Type=Application
+          Categories=Network;Security;
+          StartupNotify=true
+          EOF
+          chmod 644 "${DEB_ROOT}/usr/share/applications/wbear-vpn.desktop"
+
+          cat > "${DEB_ROOT}/DEBIAN/control" <<EOF
+          Package: wbear-vpn
+          Version: ${VERSION}
+          Section: net
+          Priority: optional
+          Architecture: amd64
+          Maintainer: izliliput-dev <https://github.com/izliliput-dev/WBear-client>
+          Description: WBear. VPN - Rust + Slint Material You VPN client powered by sing-box
+          EOF
+
+          cat > "${DEB_ROOT}/DEBIAN/postinst" <<'EOF'
+          #!/bin/sh
+          set -e
+          if command -v setcap >/dev/null 2>&1; then
+            setcap 'cap_net_bind_service,cap_net_admin=ep' /opt/wbear-vpn/resources/bin/sing-box || true
+          fi
+          if command -v update-desktop-database >/dev/null 2>&1; then
+            update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
+          fi
+          EOF
+          chmod 755 "${DEB_ROOT}/DEBIAN/postinst"
+
+          dpkg-deb --build --root-owner-group "${DEB_ROOT}" "out/wbear-vpn_${VERSION}_amd64.deb"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-installers
+          path: out/*
+
+  build-windows:
+    name: Build Windows (NSIS .exe + portable .zip)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Download sing-box for Windows
+        shell: pwsh
+        run: |
+          $ver = $env:SINGBOX_VERSION
+          $url = "https://github.com/SagerNet/sing-box/releases/download/v$ver/sing-box-$ver-windows-amd64.zip"
+          Invoke-WebRequest -Uri $url -OutFile sing-box.zip
+          Expand-Archive -Path sing-box.zip -DestinationPath sing-box-ext -Force
+          New-Item -ItemType Directory -Force -Path "resources\bin" | Out-Null
+          Copy-Item -Force "sing-box-ext\sing-box-$ver-windows-amd64\sing-box.exe" "resources\bin\sing-box.exe"
+          Remove-Item -Recurse -Force sing-box.zip, sing-box-ext
+
+      - name: Build release binary
+        run: cargo build --release --locked
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+
+      - name: Package Windows NSIS installer and portable .zip
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") {
+            $tag = "${{ github.event.inputs.tag }}"
+          }
+          $version = $tag.TrimStart("v")
+
+          New-Item -ItemType Directory -Force -Path "out", "dist-win\resources\bin" | Out-Null
+          Copy-Item -Force "target\release\wbear-vpn-rs.exe" "dist-win\wbear-vpn-rs.exe"
+          Copy-Item -Force "resources\bin\sing-box.exe" "dist-win\resources\bin\sing-box.exe"
+          Copy-Item -Force "packaging\windows\install.ps1" "dist-win\install.ps1"
+          Copy-Item -Force "README.md" "dist-win\README.md"
+
+          Compress-Archive -Path "dist-win\*" -DestinationPath "out\wbear-vpn-$tag-windows-x86_64.zip" -Force
+
+          $makensis = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          & $makensis `
+            "/DAPP_VERSION=$version" `
+            "/DDIST_DIR=..\..\dist-win" `
+            "/DOUT_FILE=..\..\out\WBear-VPN-Setup-$tag-x64.exe" `
+            "packaging\windows\installer.nsi"
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-installers
+          path: out/*
+
+  release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          name: WBear. VPN ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/*
