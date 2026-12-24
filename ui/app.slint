@@ -134,6 +134,7 @@ export struct LogItem {
 }
 
 export struct TrafficBarItem {
+    label: string,
     proxy-pct: float,
     direct-pct: float,
 }
@@ -1512,36 +1513,57 @@ export component MainWindow inherits Window {
                                     }
                                     HorizontalLayout {
                                         spacing: 5px;
-                                        Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.secondary-container; y: 2px; }
+                                        Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.outline; y: 2px; }
                                         Text { text: "Direct"; font-size: 11px; color: Theme.on-surface-variant; }
                                     }
                                 }
                             }
                             Rectangle {
-                                height: 110px;
+                                height: 132px;
                                 border-radius: 16px;
                                 background: Theme.surface-low;
                                 HorizontalLayout {
-                                    padding: 12px;
-                                    spacing: 6px;
-                                    alignment: end;
-                                    for bar in root.traffic-history: Rectangle {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    padding-top: 12px;
+                                    padding-bottom: 8px;
+                                    spacing: 5px;
+                                    for bar in root.traffic-history: VerticalLayout {
                                         horizontal-stretch: 1;
-                                        height: 86px;
-                                        background: transparent;
-                                        VerticalLayout {
-                                            alignment: end;
-                                            spacing: 2px;
-                                            if bar.proxy-pct > 0.01: Rectangle {
-                                                height: max(3px, 82px * bar.proxy-pct);
-                                                border-radius: 4px;
+                                        spacing: 4px;
+                                        Rectangle {
+                                            height: 92px;
+                                            border-radius: 4px;
+                                            background: Theme.surface-high.transparentize(0.55);
+                                            clip: true;
+
+                                            // Direct bar (bottom)
+                                            if bar.direct-pct > 0: Rectangle {
+                                                x: 0px;
+                                                width: parent.width;
+                                                height: max(4px, min(88px, 88px * bar.direct-pct));
+                                                y: parent.height - self.height;
+                                                border-radius: 3px;
+                                                background: Theme.outline;
+                                            }
+
+                                            // VPN bar (stacked on top of Direct)
+                                            if bar.proxy-pct > 0: Rectangle {
+                                                x: 0px;
+                                                width: parent.width;
+                                                height: max(4px, min(88px, 88px * bar.proxy-pct));
+                                                y: max(0px, parent.height - (bar.direct-pct > 0 ? max(4px, min(88px, 88px * bar.direct-pct)) + 2px : 0px) - self.height);
+                                                border-radius: 3px;
                                                 background: Theme.primary;
                                             }
-                                            if bar.direct-pct > 0.01: Rectangle {
-                                                height: max(3px, 82px * bar.direct-pct);
-                                                border-radius: 4px;
-                                                background: Theme.secondary-container;
-                                            }
+                                        }
+                                        Text {
+                                            height: 16px;
+                                            text: bar.label;
+                                            font-size: 9px;
+                                            color: Theme.on-surface-variant;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
                                         }
                                     }
                                 }

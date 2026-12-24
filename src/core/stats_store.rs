@@ -29,7 +29,7 @@ pub struct StatsStore {
 pub struct AggregatedStats {
     pub proxy_total: u64,
     pub direct_total: u64,
-    pub bars: Vec<(u64, u64)>, // (proxy, direct) up to 24 bars
+    pub bars: Vec<(String, u64, u64)>, // (label, proxy, direct)
     pub top_apps: Vec<TrafficBreakdownItem>,
     pub top_domains: Vec<TrafficBreakdownItem>,
 }
@@ -142,22 +142,36 @@ impl StatsStore {
             }
         }
 
-        let bars: Vec<(u64, u64)> = match range {
+        let bars: Vec<(String, u64, u64)> = match range {
             0 => {
-                // Exactly 24 hourly bars
+                // Exactly 24 hourly bars with hour labels
                 let mut v = Vec::with_capacity(24);
                 for h in (0..24).rev() {
-                    let k = (now - Duration::hours(h)).format("%Y-%m-%d %H").to_string();
-                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                    let dt = now - Duration::hours(h);
+                    let k = dt.format("%Y-%m-%d %H").to_string();
+                    let label = if h % 3 == 0 || h == 0 {
+                        dt.format("%H").to_string()
+                    } else {
+                        String::new()
+                    };
+                    let (p, d) = bar_map.get(&k).copied().unwrap_or((0, 0));
+                    v.push((label, p, d));
                 }
                 v
             }
             1 => {
-                // 30 daily bars
+                // 30 daily bars with day labels
                 let mut v = Vec::with_capacity(30);
-                for d in (0..30).rev() {
-                    let k = (now - Duration::days(d)).format("%Y-%m-%d").to_string();
-                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                for d_off in (0..30).rev() {
+                    let dt = now - Duration::days(d_off);
+                    let k = dt.format("%Y-%m-%d").to_string();
+                    let label = if d_off % 5 == 0 || d_off == 0 {
+                        dt.format("%d").to_string()
+                    } else {
+                        String::new()
+                    };
+                    let (p, d) = bar_map.get(&k).copied().unwrap_or((0, 0));
+                    v.push((label, p, d));
                 }
                 v
             }
@@ -169,10 +183,17 @@ impl StatsStore {
                 }
                 let mut v = Vec::with_capacity(24);
                 for _ in keys.len()..24 {
-                    v.push((0, 0));
+                    v.push((String::new(), 0, 0));
                 }
-                for k in keys {
-                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                let total_keys = keys.len();
+                for (i, k) in keys.into_iter().enumerate() {
+                    let label = if total_keys <= 7 || i == 0 || i == total_keys - 1 || i % 4 == 0 {
+                        k.get(5..10).unwrap_or(&k).to_string()
+                    } else {
+                        String::new()
+                    };
+                    let (p, d) = bar_map.get(&k).copied().unwrap_or((0, 0));
+                    v.push((label, p, d));
                 }
                 v
             }

@@ -15,7 +15,7 @@ use crate::core::stats_store::{load_stats, save_stats, StatsStore};
 use crate::core::storage::{load_store, save_store};
 use crate::core::subscription::{fetch_subscription_text, is_http_url};
 use crate::core::system_proxy::{disable_system_proxy, enable_system_proxy};
-use crate::core::tray::{spawn_tray, TrayController, TrayEvent};
+use crate::core::tray::{spawn_tray, TrayController, TrayEvent, TraySnapshot};
 use crate::core::types::{
     format_bytes, format_speed, AppRule, AppStoreData, ConnectionStatus, DomainRule,
     DomainRuleType, RoutingPreset, RuleAction, Subscription, VpnMode,
@@ -31,6 +31,33 @@ struct AppState {
     app_search: String,
     status: ConnectionStatus,
     scanned_apps: Vec<crate::core::types::InstalledApp>,
+}
+
+fn build_tray_snapshot(state: &AppState) -> TraySnapshot {
+    let selected_id = state
+        .store
+        .selected_profile_id
+        .clone()
+        .or_else(|| state.store.profiles.first().map(|p| p.id.clone()));
+    let selected_name = selected_id
+        .as_deref()
+        .and_then(|id| state.store.profiles.iter().find(|p| p.id == id))
+        .map(|p| p.name.clone())
+        .unwrap_or_default();
+    let servers = state
+        .store
+        .profiles
+        .iter()
+        .map(|p| (p.id.clone(), p.name.clone()))
+        .collect();
+    TraySnapshot {
+        connected: state.status == ConnectionStatus::Connected,
+        selected_name,
+        selected_id,
+        servers,
+        mode: state.store.settings.mode.to_index(),
+        routing_preset: state.store.settings.routing_preset.to_index(),
+    }
 }
 
 fn push_aggregated_stats(ui: &MainWindow, stats: &StatsStore, range: i32) {
@@ -61,14 +88,15 @@ fn push_aggregated_stats(ui: &MainWindow, stats: &StatsStore, range: i32) {
     let max_bar = agg
         .bars
         .iter()
-        .map(|(p, d)| p + d)
+        .map(|(_, p, d)| p + d)
         .max()
         .unwrap_or(1)
         .max(1) as f32;
     let bars_ui: Vec<TrafficBarItem> = agg
         .bars
         .iter()
-        .map(|(p, d)| TrafficBarItem {
+        .map(|(label, p, d)| TrafficBarItem {
+            label: SharedString::from(label.clone()),
             proxy_pct: *p as f32 / max_bar,
             direct_pct: *d as f32 / max_bar,
         })
@@ -512,7 +540,11 @@ fn main() -> Result<(), slint::PlatformError> {
 
     // Cross-platform system tray (ksni on Linux, tray-icon on Windows)
     let (tray_tx, tray_rx) = std::sync::mpsc::channel::<TrayEvent>();
-    let tray = spawn_tray(&handle, tray_tx, false);
+    let initial_tray = {
+        let guard = state.blocking_lock();
+        build_tray_snapshot(&guard)
+    };
+    let tray = spawn_tray(&handle, tray_tx, initial_tray);
     let quitting = Arc::new(AtomicBool::new(false));
     let window_visible = Arc::new(AtomicBool::new(true));
     let stats_enabled = Arc::new(AtomicBool::new(
@@ -569,6 +601,78 @@ fn main() -> Result<(), slint::PlatformError> {
                             } else {
                                 start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
                             }
+                        }
+                        TrayEvent::SelectServer(id) => {
+                            let was_connected = {
+                                let mut guard = state.blocking_lock();
+                                guard.store.selected_profile_id = Some(id);
+                                save_store(&guard.store);
+                                tray_clone.update_snapshot(build_tray_snapshot(&guard));
+                                let snapshot = guard.clone_for_ui();
+                                let u = ui_weak.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = u.upgrade() {
+                                        sync_ui_from_store(&ui, &snapshot);
+                                    }
+                                });
+                                guard.status == ConnectionStatus::Connected
+                            };
+                            if was_connected {
+                                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
+                            }
+                        }
+                        TrayEvent::SetMode(idx) => {
+                            let was_connected = {
+                                let mut guard = state.blocking_lock();
+                                guard.store.settings.mode = VpnMode::from_index(idx);
+                                save_store(&guard.store);
+                                tray_clone.update_snapshot(build_tray_snapshot(&guard));
+                                let snapshot = guard.clone_for_ui();
+                                let u = ui_weak.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = u.upgrade() {
+                                        sync_ui_from_store(&ui, &snapshot);
+                                    }
+                                });
+                                guard.status == ConnectionStatus::Connected
+                            };
+                            if was_connected {
+                                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
+                            }
+                        }
+                        TrayEvent::SetPreset(idx) => {
+                            let was_connected = {
+                                let mut guard = state.blocking_lock();
+                                guard.store.settings.routing_preset = RoutingPreset::from_index(idx);
+                                let next_default = if idx == 2 {
+                                    RuleAction::Direct
+                                } else {
+                                    RuleAction::Proxy
+                                };
+                                guard.store.settings.default_action = Some(next_default);
+                                save_store(&guard.store);
+                                tray_clone.update_snapshot(build_tray_snapshot(&guard));
+                                let snapshot = guard.clone_for_ui();
+                                let u = ui_weak.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = u.upgrade() {
+                                        sync_ui_from_store(&ui, &snapshot);
+                                    }
+                                });
+                                guard.status == ConnectionStatus::Connected
+                            };
+                            if was_connected {
+                                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
+                            }
+                        }
+                        TrayEvent::ImportClipboard => {
+                            let u = ui_weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if let Some(ui) = u.upgrade() {
+                                    ui.invoke_import_from_clipboard();
+                                    let _ = ui.show();
+                                }
+                            });
                         }
                         TrayEvent::Quit => {
                             quitting_clone.store(true, Ordering::SeqCst);
@@ -642,12 +746,14 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        let tray_clone = tray.clone();
         ui.on_select_server_index(move |idx| {
             let mut guard = state.blocking_lock();
             if idx >= 0 && (idx as usize) < guard.store.profiles.len() {
                 let id = guard.store.profiles[idx as usize].id.clone();
                 guard.store.selected_profile_id = Some(id);
                 save_store(&guard.store);
+                tray_clone.update_snapshot(build_tray_snapshot(&guard));
                 if let Some(ui) = ui_weak.upgrade() {
                     sync_ui_from_store(&ui, &guard);
                 }
@@ -669,6 +775,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 let mut guard = state.blocking_lock();
                 guard.store.selected_profile_id = Some(id.to_string());
                 save_store(&guard.store);
+                tray_clone.update_snapshot(build_tray_snapshot(&guard));
                 if let Some(ui) = ui_weak.upgrade() {
                     sync_ui_from_store(&ui, &guard);
                 }
@@ -684,6 +791,7 @@ fn main() -> Result<(), slint::PlatformError> {
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
+        let tray_clone = tray.clone();
         ui.on_delete_server(move |id| {
             let mut guard = state.blocking_lock();
             let id_str = id.to_string();
@@ -692,6 +800,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 guard.store.selected_profile_id = guard.store.profiles.first().map(|p| p.id.clone());
             }
             save_store(&guard.store);
+            tray_clone.update_snapshot(build_tray_snapshot(&guard));
             if let Some(ui) = ui_weak.upgrade() {
                 sync_ui_from_store(&ui, &guard);
             }
@@ -1056,6 +1165,7 @@ fn reconnect_if_connected(
                 let mut guard = state.blocking_lock();
                 guard.store.settings.mode = VpnMode::from_index(idx);
                 save_store(&guard.store);
+                tray_clone.update_snapshot(build_tray_snapshot(&guard));
             }
             reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
@@ -1080,6 +1190,7 @@ fn reconnect_if_connected(
                 };
                 guard.store.settings.default_action = Some(next_default.clone());
                 save_store(&guard.store);
+                tray_clone.update_snapshot(build_tray_snapshot(&guard));
                 if let Some(ui) = ui_weak.upgrade() {
                     ui.set_default_action(next_default.to_index());
                 }
