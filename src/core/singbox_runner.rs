@@ -99,7 +99,7 @@ impl SingboxRunner {
         &self,
         config: &Value,
         clash_api_port: u16,
-        poll_enabled: Arc<AtomicBool>,
+        stats_enabled: Arc<AtomicBool>,
         on_status: FStatus,
         on_log: FLog,
         on_traffic: FTraffic,
@@ -209,8 +209,10 @@ impl SingboxRunner {
             let mut last_down = 0u64;
             let mut conn_seen: std::collections::HashMap<String, (u64, u64)> =
                 std::collections::HashMap::new();
+            // Use HTTP/1.0 so sing-box's Clash API never sends Transfer-Encoding: chunked
+            // (which breaks serde_json parsing when many connections are active).
             let req = format!(
-                "GET /connections HTTP/1.1\r\nHost: 127.0.0.1:{clash_api_port}\r\nConnection: close\r\n\r\n"
+                "GET /connections HTTP/1.0\r\nHost: 127.0.0.1:{clash_api_port}\r\n\r\n"
             );
 
             loop {
@@ -239,11 +241,13 @@ impl SingboxRunner {
                     }
                 }
 
-                // Skip TCP polling while window is hidden in tray to save CPU/RAM
-                if !poll_enabled.load(Ordering::Relaxed) {
+                // When statistics collection is disabled in settings, skip Clash API polling completely
+                if !stats_enabled.load(Ordering::Relaxed) {
                     continue;
                 }
 
+                // Always poll Clash API so statistics stay accurate even while minimized in tray
+                // (UI redraws are skipped in main.rs when window_visible is false).
                 if let Some(data) = fetch_clash_json(clash_api_port, &req).await {
                     let up_total = data.get("uploadTotal").and_then(|v| v.as_u64()).unwrap_or(0);
                     let down_total = data.get("downloadTotal").and_then(|v| v.as_u64()).unwrap_or(0);
@@ -372,20 +376,21 @@ impl SingboxRunner {
 
 async fn fetch_clash_json(port: u16, req: &str) -> Option<Value> {
     let addr = format!("127.0.0.1:{port}");
-    let mut stream = tokio::time::timeout(Duration::from_millis(800), TcpStream::connect(addr))
+    let mut stream = tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect(addr))
         .await
         .ok()?
         .ok()?;
     stream.write_all(req.as_bytes()).await.ok()?;
-    let mut buf = Vec::with_capacity(8192);
-    tokio::time::timeout(Duration::from_millis(800), stream.read_to_end(&mut buf))
+    let mut buf = Vec::with_capacity(16384);
+    tokio::time::timeout(Duration::from_millis(1500), stream.read_to_end(&mut buf))
         .await
         .ok()?
         .ok()?;
     let text = std::str::from_utf8(&buf).ok()?;
     let body = text.split_once("\r\n\r\n")?.1;
     let json_start = body.find('{')?;
-    serde_json::from_str(&body[json_start..]).ok()
+    let json_end = body.rfind('}')?;
+    serde_json::from_str(&body[json_start..=json_end]).ok()
 }
 
 pub async fn measure_tcp_latency(host: &str, port: u16) -> Option<u64> {

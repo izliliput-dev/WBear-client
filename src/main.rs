@@ -197,6 +197,7 @@ fn sync_ui_from_store(ui: &MainWindow, state: &AppState) {
     ui.set_direct_dns_doh(store.settings.direct_dns_doh);
     ui.set_route_local_traffic(store.settings.route_local_traffic);
     ui.set_minimize_to_tray(store.settings.minimize_to_tray);
+    ui.set_enable_stats(store.settings.enable_stats);
     ui.set_auto_connect(store.settings.auto_connect);
     ui.set_send_hwid(store.settings.send_hwid);
     ui.set_theme_preset(store.settings.theme_preset);
@@ -315,6 +316,7 @@ fn start_connection(
     runner: Arc<SingboxRunner>,
     tray: TrayController,
     window_visible: Arc<AtomicBool>,
+    stats_enabled: Arc<AtomicBool>,
 ) {
     let ui_err = ui_weak.clone();
     rt.spawn(async move {
@@ -364,13 +366,14 @@ fn start_connection(
         let ui_log = ui_weak.clone();
         let ui_traffic = ui_weak.clone();
         let state_traffic = state.clone();
+        let vis_traffic = window_visible.clone();
         let tick_counter = Arc::new(std::sync::atomic::AtomicU32::new(0));
 
         let result = runner
             .start(
                 &config,
                 settings.clash_api_port,
-                window_visible,
+                stats_enabled,
                 move |status, err| {
                     tray.set_connected(status == ConnectionStatus::Connected);
                     let s_clone = state_status.clone();
@@ -411,6 +414,7 @@ fn start_connection(
                 move |stats| {
                     let s_clone = state_traffic.clone();
                     let u_clone = ui_traffic.clone();
+                    let v_clone = vis_traffic.clone();
                     let tick = tick_counter.fetch_add(1, Ordering::Relaxed) + 1;
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Ok(mut guard) = s_clone.try_lock() {
@@ -423,13 +427,16 @@ fn start_connection(
                             if tick % 15 == 0 {
                                 save_stats(&guard.stats);
                             }
-                            if let Some(ui) = u_clone.upgrade() {
-                                ui.set_down_speed(SharedString::from(format_speed(stats.down_speed)));
-                                ui.set_up_speed(SharedString::from(format_speed(stats.up_speed)));
-                                ui.set_down_total(SharedString::from(format_bytes(stats.down_total)));
-                                ui.set_up_total(SharedString::from(format_bytes(stats.up_total)));
-                                ui.set_active_connections(stats.active_connections as i32);
-                                push_aggregated_stats(&ui, &guard.stats, guard.stats_range);
+                            // Only redraw Slint UI when window is visible
+                            if v_clone.load(Ordering::Relaxed) {
+                                if let Some(ui) = u_clone.upgrade() {
+                                    ui.set_down_speed(SharedString::from(format_speed(stats.down_speed)));
+                                    ui.set_up_speed(SharedString::from(format_speed(stats.up_speed)));
+                                    ui.set_down_total(SharedString::from(format_bytes(stats.down_total)));
+                                    ui.set_up_total(SharedString::from(format_bytes(stats.up_total)));
+                                    ui.set_active_connections(stats.active_connections as i32);
+                                    push_aggregated_stats(&ui, &guard.stats, guard.stats_range);
+                                }
                             }
                         }
                     });
@@ -508,6 +515,9 @@ fn main() -> Result<(), slint::PlatformError> {
     let tray = spawn_tray(&handle, tray_tx, false);
     let quitting = Arc::new(AtomicBool::new(false));
     let window_visible = Arc::new(AtomicBool::new(true));
+    let stats_enabled = Arc::new(AtomicBool::new(
+        state.blocking_lock().store.settings.enable_stats,
+    ));
 
     {
         let ui_weak = ui.as_weak();
@@ -517,6 +527,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let tray_clone = tray.clone();
         let quitting_clone = quitting.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         std::thread::Builder::new()
             .name("wbear-tray-events".to_string())
             .spawn(move || {
@@ -525,8 +536,12 @@ fn main() -> Result<(), slint::PlatformError> {
                         TrayEvent::ShowWindow => {
                             vis_clone.store(true, Ordering::Relaxed);
                             let u = ui_weak.clone();
+                            let s = state.clone();
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = u.upgrade() {
+                                    if let Ok(guard) = s.try_lock() {
+                                        push_aggregated_stats(&ui, &guard.stats, guard.stats_range);
+                                    }
                                     let _ = ui.show();
                                 }
                             });
@@ -552,7 +567,7 @@ fn main() -> Result<(), slint::PlatformError> {
                                     });
                                 });
                             } else {
-                                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone());
+                                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
                             }
                         }
                         TrayEvent::Quit => {
@@ -596,6 +611,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_toggle_connect(move || {
             let current_status = state.blocking_lock().status;
             if matches!(current_status, ConnectionStatus::Connected | ConnectionStatus::Connecting) {
@@ -617,7 +633,7 @@ fn main() -> Result<(), slint::PlatformError> {
                     });
                 });
             } else {
-                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone());
+                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
             }
         });
     }
@@ -647,6 +663,7 @@ fn main() -> Result<(), slint::PlatformError> {
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_select_server_by_id(move |id| {
             let was_connected = {
                 let mut guard = state.blocking_lock();
@@ -658,7 +675,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 guard.status == ConnectionStatus::Connected
             };
             if was_connected {
-                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone());
+                start_connection(&h, ui_weak.clone(), state.clone(), runner.clone(), tray_clone.clone(), vis_clone.clone(), se_clone.clone());
             }
         });
     }
@@ -1017,10 +1034,11 @@ fn reconnect_if_connected(
     runner: &Arc<SingboxRunner>,
     tray: &TrayController,
     window_visible: &Arc<AtomicBool>,
+    stats_enabled: &Arc<AtomicBool>,
 ) {
     let is_connected = state.blocking_lock().status == ConnectionStatus::Connected;
     if is_connected {
-        start_connection(rt, ui_weak.clone(), state.clone(), runner.clone(), tray.clone(), window_visible.clone());
+        start_connection(rt, ui_weak.clone(), state.clone(), runner.clone(), tray.clone(), window_visible.clone(), stats_enabled.clone());
     }
 }
 
@@ -1032,13 +1050,14 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_mode_changed(move |idx| {
             {
                 let mut guard = state.blocking_lock();
                 guard.store.settings.mode = VpnMode::from_index(idx);
                 save_store(&guard.store);
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
     {
@@ -1048,6 +1067,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_preset_changed(move |idx| {
             {
                 let mut guard = state.blocking_lock();
@@ -1064,7 +1084,7 @@ fn reconnect_if_connected(
                     ui.set_default_action(next_default.to_index());
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
     {
@@ -1074,13 +1094,14 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_default_action_changed(move |idx| {
             {
                 let mut guard = state.blocking_lock();
                 guard.store.settings.default_action = Some(RuleAction::from_index(idx));
                 save_store(&guard.store);
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1129,6 +1150,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_add_app_rule(move |proc_name, display_name, action_idx, custom_dns| {
             let clean = proc_name.trim().to_string();
             if clean.is_empty() {
@@ -1169,7 +1191,7 @@ fn reconnect_if_connected(
                 added
             };
             if changed {
-                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
             }
         });
     }
@@ -1181,6 +1203,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_toggle_app_rule(move |id| {
             {
                 let mut guard = state.blocking_lock();
@@ -1192,7 +1215,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1203,6 +1226,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_change_app_rule_action(move |id, action_idx| {
             {
                 let mut guard = state.blocking_lock();
@@ -1214,7 +1238,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1225,6 +1249,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_change_app_rule_dns(move |id, dns| {
             let dns_opt = {
                 let d = dns.trim();
@@ -1240,7 +1265,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1251,6 +1276,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_delete_app_rule(move |id| {
             {
                 let mut guard = state.blocking_lock();
@@ -1260,7 +1286,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1272,6 +1298,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_add_domain_rule(move |type_idx, value, note, action_idx, custom_dns| {
             let clean = value.trim().to_string();
             if clean.is_empty() {
@@ -1315,7 +1342,7 @@ fn reconnect_if_connected(
                 added
             };
             if changed {
-                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
             }
         });
     }
@@ -1327,6 +1354,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_add_domain_preset(move |value, note, action_idx| {
             let clean = value.trim().to_string();
             let changed = {
@@ -1354,7 +1382,7 @@ fn reconnect_if_connected(
                 added
             };
             if changed {
-                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
             }
         });
     }
@@ -1366,6 +1394,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_add_recommended_domain_presets(move || {
             let presets: [(&str, &str, RuleAction); 15] = [
                 (".youtube.com", "YouTube", RuleAction::Proxy),
@@ -1414,7 +1443,7 @@ fn reconnect_if_connected(
                 added_any
             };
             if changed {
-                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+                reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
             }
         });
     }
@@ -1426,6 +1455,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_toggle_domain_rule(move |id| {
             {
                 let mut guard = state.blocking_lock();
@@ -1437,7 +1467,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1448,6 +1478,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_change_domain_rule_action(move |id, action_idx| {
             {
                 let mut guard = state.blocking_lock();
@@ -1459,7 +1490,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1470,6 +1501,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_change_domain_rule_dns(move |id, dns| {
             let dns_opt = {
                 let d = dns.trim();
@@ -1485,7 +1517,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1496,6 +1528,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_delete_domain_rule(move |id| {
             {
                 let mut guard = state.blocking_lock();
@@ -1505,7 +1538,7 @@ fn reconnect_if_connected(
                     sync_ui_from_store(&ui, &guard);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1540,6 +1573,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_reset_stats(move || {
             {
                 let mut guard = state.blocking_lock();
@@ -1549,7 +1583,7 @@ fn reconnect_if_connected(
                     push_aggregated_stats(&ui, &guard.stats, guard.stats_range);
                 }
             }
-            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+            reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
         });
     }
 
@@ -1561,6 +1595,7 @@ fn reconnect_if_connected(
         let h = handle.clone();
         let tray_clone = tray.clone();
         let vis_clone = window_visible.clone();
+        let se_clone = stats_enabled.clone();
         ui.on_save_settings(move || {
             if let Some(ui) = ui_weak.upgrade() {
                 let mut guard = state.blocking_lock();
@@ -1581,12 +1616,14 @@ fn reconnect_if_connected(
                 guard.store.settings.direct_dns_doh = ui.get_direct_dns_doh();
                 guard.store.settings.route_local_traffic = ui.get_route_local_traffic();
                 guard.store.settings.minimize_to_tray = ui.get_minimize_to_tray();
+                guard.store.settings.enable_stats = ui.get_enable_stats();
+                se_clone.store(ui.get_enable_stats(), Ordering::Relaxed);
                 guard.store.settings.auto_connect = ui.get_auto_connect();
                 guard.store.settings.send_hwid = ui.get_send_hwid();
                 save_store(&guard.store);
                 drop(guard);
                 if reconnect_needed {
-                    reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone);
+                    reconnect_if_connected(&h, &ui_weak, &state, &runner, &tray_clone, &vis_clone, &se_clone);
                 }
             }
         });
@@ -1602,7 +1639,7 @@ fn reconnect_if_connected(
     }
 
     if auto_connect {
-        start_connection(&handle, ui.as_weak(), state.clone(), runner.clone(), tray.clone(), window_visible.clone());
+        start_connection(&handle, ui.as_weak(), state.clone(), runner.clone(), tray.clone(), window_visible.clone(), stats_enabled.clone());
     }
 
     // Show window and keep event loop alive even when hidden to tray

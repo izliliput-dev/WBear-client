@@ -326,6 +326,7 @@ export component MainWindow inherits Window {
     in-out property <bool> direct-dns-doh: true;
     in-out property <bool> route-local-traffic: false;
     in-out property <bool> minimize-to-tray: true;
+    in-out property <bool> enable-stats: true;
     in-out property <bool> auto-connect: false;
     in-out property <bool> send-hwid: true;
     in-out property <int> theme-preset: 0;
@@ -433,7 +434,7 @@ export component MainWindow inherits Window {
                 NavPill { label: "Серверы"; active: active-tab == 1; clicked => { active-tab = 1; } }
                 NavPill { label: "Приложения"; active: active-tab == 2; clicked => { active-tab = 2; } }
                 NavPill { label: "Сайты и IP"; active: active-tab == 3; clicked => { active-tab = 3; } }
-                NavPill { label: "Статистика"; active: active-tab == 4; clicked => { active-tab = 4; } }
+                if root.enable-stats: NavPill { label: "Статистика"; active: active-tab == 4; clicked => { active-tab = 4; } }
                 NavPill { label: "Логи"; active: active-tab == 5; clicked => { active-tab = 5; } }
                 NavPill { label: "Настройки"; active: active-tab == 6; clicked => { active-tab = 6; } }
 
@@ -1853,6 +1854,26 @@ export component MainWindow inherits Window {
                                 }
                                 Rectangle { horizontal-stretch: 1; }
                                 M3Switch { checked: root.minimize-to-tray; toggled(v) => { root.minimize-to-tray = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Статистика трафика"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Показывать вкладку «Статистика» и вести учёт трафика"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch {
+                                    checked: root.enable-stats;
+                                    toggled(v) => {
+                                        root.enable-stats = v;
+                                        if (!v && root.active-tab == 4) {
+                                            root.active-tab = 6;
+                                        }
+                                        root.save-settings();
+                                    }
+                                }
                             }
 
                             Rectangle { height: 1px; background: Theme.outline-variant; }

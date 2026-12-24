@@ -209,6 +209,8 @@ pub struct VpnSettings {
     pub route_local_traffic: bool,
     #[serde(default = "default_true")]
     pub minimize_to_tray: bool,
+    #[serde(default = "default_true")]
+    pub enable_stats: bool,
     pub auto_connect: bool,
     pub send_hwid: bool,
     pub theme_preset: i32,
@@ -229,6 +231,7 @@ impl Default for VpnSettings {
             direct_dns_doh: true,
             route_local_traffic: false,
             minimize_to_tray: true,
+            enable_stats: true,
             auto_connect: false,
             send_hwid: true,
             theme_preset: 0,
