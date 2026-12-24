@@ -1,0 +1,211 @@
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+
+use chrono::{Duration, Local, NaiveDateTime};
+use serde::{Deserialize, Serialize};
+
+use super::storage::get_app_data_dir;
+use super::types::TrafficBreakdownItem;
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StatsBucket {
+    pub proxy_bytes: u64,
+    pub direct_bytes: u64,
+    #[serde(default)]
+    pub apps: HashMap<String, (u64, bool)>,
+    #[serde(default)]
+    pub domains: HashMap<String, (u64, bool)>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct StatsStore {
+    /// Keyed by "YYYY-MM-DD HH" (local time hourly bucket)
+    #[serde(default)]
+    pub buckets: HashMap<String, StatsBucket>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct AggregatedStats {
+    pub proxy_total: u64,
+    pub direct_total: u64,
+    pub bars: Vec<(u64, u64)>, // (proxy, direct) up to 24 bars
+    pub top_apps: Vec<TrafficBreakdownItem>,
+    pub top_domains: Vec<TrafficBreakdownItem>,
+}
+
+pub fn get_stats_path() -> PathBuf {
+    get_app_data_dir().join("wbear-stats.json")
+}
+
+pub fn load_stats() -> StatsStore {
+    let path = get_stats_path();
+    if let Ok(raw) = fs::read_to_string(&path) {
+        if let Ok(data) = serde_json::from_str::<StatsStore>(&raw) {
+            return data;
+        }
+    }
+    StatsStore::default()
+}
+
+pub fn save_stats(store: &StatsStore) {
+    let path = get_stats_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string(store) {
+        let _ = fs::write(path, json);
+    }
+}
+
+fn current_hour_key() -> String {
+    Local::now().format("%Y-%m-%d %H").to_string()
+}
+
+fn parse_hour_key(key: &str) -> Option<NaiveDateTime> {
+    NaiveDateTime::parse_from_str(&format!("{key}:00:00"), "%Y-%m-%d %H:%M:%S").ok()
+}
+
+impl StatsStore {
+    pub fn record_delta(
+        &mut self,
+        proxy_delta: u64,
+        direct_delta: u64,
+        app_deltas: &[(String, u64, bool)],
+        domain_deltas: &[(String, u64, bool)],
+    ) {
+        if proxy_delta == 0 && direct_delta == 0 && app_deltas.is_empty() && domain_deltas.is_empty() {
+            return;
+        }
+        let key = current_hour_key();
+        let bucket = self.buckets.entry(key).or_default();
+        bucket.proxy_bytes += proxy_delta;
+        bucket.direct_bytes += direct_delta;
+
+        for (name, bytes, is_proxy) in app_deltas {
+            let entry = bucket.apps.entry(name.clone()).or_insert((0, *is_proxy));
+            entry.0 += *bytes;
+            entry.1 = *is_proxy;
+        }
+        for (name, bytes, is_proxy) in domain_deltas {
+            let entry = bucket.domains.entry(name.clone()).or_insert((0, *is_proxy));
+            entry.0 += *bytes;
+            entry.1 = *is_proxy;
+        }
+    }
+
+    /// range: 0 = 24 hours, 1 = 30 days (month), 2 = all time
+    pub fn aggregate(&self, range: i32) -> AggregatedStats {
+        let now = Local::now().naive_local();
+        let cutoff = match range {
+            0 => Some(now - Duration::hours(23)),
+            1 => Some(now - Duration::days(29)),
+            _ => None,
+        };
+
+        let mut proxy_total = 0u64;
+        let mut direct_total = 0u64;
+        let mut apps_map: HashMap<String, (u64, bool)> = HashMap::new();
+        let mut domains_map: HashMap<String, (u64, bool)> = HashMap::new();
+
+        // Group into bars based on selected range
+        let mut bar_map: HashMap<String, (u64, u64)> = HashMap::new();
+
+        for (key, bucket) in &self.buckets {
+            if let Some(min_dt) = cutoff {
+                if let Some(dt) = parse_hour_key(key) {
+                    if dt < min_dt {
+                        continue;
+                    }
+                }
+            }
+            proxy_total += bucket.proxy_bytes;
+            direct_total += bucket.direct_bytes;
+
+            let bar_key = match range {
+                0 => key.clone(), // hourly bars (YYYY-MM-DD HH)
+                _ => key.get(0..10).unwrap_or(key).to_string(), // daily bars (YYYY-MM-DD)
+            };
+            let b = bar_map.entry(bar_key).or_insert((0, 0));
+            b.0 += bucket.proxy_bytes;
+            b.1 += bucket.direct_bytes;
+
+            for (name, (bytes, is_proxy)) in &bucket.apps {
+                let entry = apps_map.entry(name.clone()).or_insert((0, *is_proxy));
+                entry.0 += *bytes;
+                entry.1 = *is_proxy;
+            }
+            for (name, (bytes, is_proxy)) in &bucket.domains {
+                let entry = domains_map.entry(name.clone()).or_insert((0, *is_proxy));
+                entry.0 += *bytes;
+                entry.1 = *is_proxy;
+            }
+        }
+
+        let bars: Vec<(u64, u64)> = match range {
+            0 => {
+                // Exactly 24 hourly bars
+                let mut v = Vec::with_capacity(24);
+                for h in (0..24).rev() {
+                    let k = (now - Duration::hours(h)).format("%Y-%m-%d %H").to_string();
+                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                }
+                v
+            }
+            1 => {
+                // 30 daily bars
+                let mut v = Vec::with_capacity(30);
+                for d in (0..30).rev() {
+                    let k = (now - Duration::days(d)).format("%Y-%m-%d").to_string();
+                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                }
+                v
+            }
+            _ => {
+                let mut keys: Vec<String> = bar_map.keys().cloned().collect();
+                keys.sort();
+                if keys.len() > 24 {
+                    keys = keys[keys.len() - 24..].to_vec();
+                }
+                let mut v = Vec::with_capacity(24);
+                for _ in keys.len()..24 {
+                    v.push((0, 0));
+                }
+                for k in keys {
+                    v.push(bar_map.get(&k).copied().unwrap_or((0, 0)));
+                }
+                v
+            }
+        };
+
+        let mut top_apps: Vec<TrafficBreakdownItem> = apps_map
+            .into_iter()
+            .map(|(name, (bytes, is_proxy))| TrafficBreakdownItem {
+                name,
+                bytes,
+                is_proxy,
+            })
+            .collect();
+        top_apps.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        top_apps.truncate(10);
+
+        let mut top_domains: Vec<TrafficBreakdownItem> = domains_map
+            .into_iter()
+            .map(|(name, (bytes, is_proxy))| TrafficBreakdownItem {
+                name,
+                bytes,
+                is_proxy,
+            })
+            .collect();
+        top_domains.sort_by(|a, b| b.bytes.cmp(&a.bytes));
+        top_domains.truncate(10);
+
+        AggregatedStats {
+            proxy_total,
+            direct_total,
+            bars,
+            top_apps,
+            top_domains,
+        }
+    }
+}

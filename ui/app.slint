@@ -1,0 +1,1890 @@
+import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
+
+export global Theme {
+    in-out property <int> preset: 0;
+
+    // Material You (M3) Dark Color Roles — updated dynamically when preset changes
+    in-out property <color> surface: #131313;
+    in-out property <color> surface-lowest: #0e0e0e;
+    in-out property <color> surface-low: #1b1b1b;
+    in-out property <color> surface-container: #1f1f1f;
+    in-out property <color> surface-high: #2a2a2a;
+    in-out property <color> surface-highest: #353535;
+    in-out property <color> on-surface: #e2e2e2;
+    in-out property <color> on-surface-variant: #c6c6c6;
+    in-out property <color> outline: #909090;
+    in-out property <color> outline-variant: #474747;
+    in-out property <color> primary: #c6c6c7;
+    in-out property <color> on-primary: #2f3131;
+    in-out property <color> primary-container: #454747;
+    in-out property <color> on-primary-container: #e2e2e2;
+    in-out property <color> secondary-container: #474747;
+    in-out property <color> on-secondary-container: #e2e2e2;
+    in-out property <color> tertiary-container: #454747;
+    in-out property <color> on-tertiary-container: #e2e2e2;
+    in-out property <color> error: #ffb4ab;
+    in-out property <color> error-container: #93000a;
+    in-out property <color> on-error-container: #ffdad6;
+
+    public function apply-preset(idx: int) {
+        self.preset = idx;
+        if (idx == 0) {
+            // Noir (Monochrome)
+            surface = #131313; surface-lowest = #0e0e0e; surface-low = #1b1b1b;
+            surface-container = #1f1f1f; surface-high = #2a2a2a; surface-highest = #353535;
+            on-surface = #e2e2e2; on-surface-variant = #c6c6c6;
+            outline = #909090; outline-variant = #474747;
+            primary = #d4d4d4; on-primary = #1a1a1a;
+            primary-container = #454747; on-primary-container = #f0f0f0;
+            secondary-container = #3e3f3f; on-secondary-container = #e6e6e6;
+            tertiary-container = #4a4a4a; on-tertiary-container = #ededed;
+        } else if (idx == 1) {
+            // Iris Blue
+            surface = #111318; surface-lowest = #0c0e13; surface-low = #191c22;
+            surface-container = #1d2026; surface-high = #282a31; surface-highest = #33353c;
+            on-surface = #e2e2e9; on-surface-variant = #c4c6d0;
+            outline = #8e9099; outline-variant = #44474f;
+            primary = #aac7ff; on-primary = #0a305f;
+            primary-container = #284777; on-primary-container = #d6e3ff;
+            secondary-container = #3e4759; on-secondary-container = #dae2f9;
+            tertiary-container = #573e5c; on-tertiary-container = #fad8fd;
+        } else if (idx == 2) {
+            // Ocean Cyan
+            surface = #0e1416; surface-lowest = #090f11; surface-low = #171d1f;
+            surface-container = #1b2123; surface-high = #252b2d; surface-highest = #303638;
+            on-surface = #dee3e5; on-surface-variant = #bfc8cb;
+            outline = #899295; outline-variant = #3f484b;
+            primary = #82d3e2; on-primary = #00363e;
+            primary-container = #004f58; on-primary-container = #9eeffd;
+            secondary-container = #334a4f; on-secondary-container = #cde7ec;
+            tertiary-container = #3b4664; on-tertiary-container = #dae2ff;
+        } else if (idx == 3) {
+            // Sage Green
+            surface = #0f1512; surface-lowest = #0a0f0c; surface-low = #171d1a;
+            surface-container = #1b211e; surface-high = #262b28; surface-highest = #313633;
+            on-surface = #dfe4df; on-surface-variant = #c0c9c1;
+            outline = #8a938c; outline-variant = #414942;
+            primary = #8dd5a5; on-primary = #00391d;
+            primary-container = #00522c; on-primary-container = #a8f2c0;
+            secondary-container = #374b3e; on-secondary-container = #d1e8d6;
+            tertiary-container = #214e5d; on-tertiary-container = #bee9f9;
+        } else if (idx == 4) {
+            // Rose Coral
+            surface = #181113; surface-lowest = #130c0e; surface-low = #21191b;
+            surface-container = #251d1f; surface-high = #30282a; surface-highest = #3b3235;
+            on-surface = #eddfe2; on-surface-variant = #d5c2c6;
+            outline = #9e8c90; outline-variant = #514347;
+            primary = #ffb1c1; on-primary = #561d2e;
+            primary-container = #723344; on-primary-container = #ffd9e0;
+            secondary-container = #5b3f45; on-secondary-container = #ffd9e0;
+            tertiary-container = #60401f; on-tertiary-container = #ffdcbe;
+        } else {
+            // AMOLED Violet
+            surface = #000000; surface-lowest = #000000; surface-low = #07070a;
+            surface-container = #0f0f14; surface-high = #18181f; surface-highest = #22222b;
+            on-surface = #e6e1e9; on-surface-variant = #cbc4cf;
+            outline = #948f99; outline-variant = #49454e;
+            primary = #d2bcff; on-primary = #381e72;
+            primary-container = #4f378a; on-primary-container = #eaddff;
+            secondary-container = #4a4458; on-secondary-container = #e8def8;
+            tertiary-container = #633b48; on-tertiary-container = #ffd9e3;
+        }
+    }
+}
+
+export struct ServerItem {
+    id: string,
+    name: string,
+    address: string,
+    protocol: string,
+    latency: string,
+    selected: bool,
+}
+
+export struct AppRuleItem {
+    id: string,
+    process-name: string,
+    display-name: string,
+    action-index: int,
+    custom-dns: string,
+    enabled: bool,
+}
+
+export struct DomainRuleItem {
+    id: string,
+    rule-type: string,
+    value: string,
+    note: string,
+    action-index: int,
+    custom-dns: string,
+    enabled: bool,
+}
+
+export struct ScannedAppItem {
+    name: string,
+    process-name: string,
+    source: string,
+    exists: bool,
+}
+
+export struct LogItem {
+    time: string,
+    level: string,
+    message: string,
+}
+
+export struct TrafficBarItem {
+    proxy-pct: float,
+    direct-pct: float,
+}
+
+export struct TrafficEntryItem {
+    name: string,
+    bytes-label: string,
+    ratio: float,
+    is-proxy: bool,
+}
+
+component NavPill inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked;
+
+    height: 44px;
+    border-radius: 22px;
+    background: active ? Theme.secondary-container : (ta.has-hover ? Theme.surface-high : transparent);
+    animate background { duration: 150ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 16px;
+        alignment: start;
+        Text {
+            text: root.label;
+            font-size: 13px;
+            font-weight: active ? 600 : 500;
+            color: active ? Theme.on-secondary-container : Theme.on-surface-variant;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component M3Switch inherits Rectangle {
+    in property <bool> checked;
+    callback toggled(bool);
+
+    width: 48px;
+    height: 28px;
+    border-radius: 14px;
+    border-width: 2px;
+    border-color: checked ? Theme.primary : Theme.outline;
+    background: checked ? Theme.primary : Theme.surface-highest;
+    animate background { duration: 160ms; }
+    animate border-color { duration: 160ms; }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(!root.checked); }
+    }
+
+    Rectangle {
+        width: root.checked ? 20px : 14px;
+        height: root.checked ? 20px : 14px;
+        x: root.checked ? parent.width - self.width - 4px : 7px;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.height / 2;
+        background: root.checked ? Theme.on-primary : Theme.outline;
+        animate x { duration: 160ms; easing: ease-out; }
+        animate width { duration: 160ms; }
+        animate height { duration: 160ms; }
+    }
+}
+
+component M3Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary-style: true;
+    in property <bool> enabled-btn: true;
+    callback clicked;
+
+    height: 36px;
+    min-width: 96px;
+    border-radius: 18px;
+    background: !enabled-btn
+        ? Theme.surface-high
+        : primary-style
+            ? (ta.has-hover ? Theme.primary.brighter(0.08) : Theme.primary)
+            : (ta.has-hover ? Theme.surface-highest : Theme.secondary-container);
+    opacity: enabled-btn ? 1.0 : 0.45;
+    animate background { duration: 140ms; }
+
+    ta := TouchArea {
+        enabled: root.enabled-btn;
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        alignment: center;
+        Text {
+            text: root.label;
+            font-size: 12px;
+            font-weight: 600;
+            color: primary-style ? Theme.on-primary : Theme.on-secondary-container;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component SegmentedItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> selected;
+    callback clicked;
+
+    height: 36px;
+    background: selected ? Theme.secondary-container : (ta.has-hover ? Theme.surface-high : transparent);
+    animate background { duration: 140ms; }
+
+    ta := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+
+    Text {
+        text: selected ? "✓ " + root.label : root.label;
+        font-size: 12px;
+        font-weight: selected ? 600 : 500;
+        color: selected ? Theme.on-secondary-container : Theme.on-surface-variant;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "WBear. VPN";
+    preferred-width: 1080px;
+    preferred-height: 720px;
+    min-width: 900px;
+    min-height: 620px;
+    background: Theme.surface;
+
+    // Navigation & status
+    in-out property <int> active-tab: 0;
+    in-out property <int> status: 0; // 0=disconnected, 1=connecting, 2=connected, 3=error
+    in-out property <string> error-msg: "";
+    in-out property <bool> tun-ready: false;
+    in-out property <string> feedback-msg: "";
+    in-out property <bool> feedback-is-error: false;
+
+    // Traffic
+    in-out property <string> down-speed: "0 B/s";
+    in-out property <string> up-speed: "0 B/s";
+    in-out property <string> down-total: "0 B";
+    in-out property <string> up-total: "0 B";
+    in-out property <string> proxy-total: "0 B";
+    in-out property <string> direct-total: "0 B";
+    in-out property <float> proxy-ratio: 0.5;
+    in-out property <string> proxy-pct-label: "0%";
+    in-out property <string> direct-pct-label: "0%";
+    in-out property <int> active-connections: 0;
+    in-out property <int> stats-range: 0; // 0=24h, 1=month, 2=all time
+    in-out property <int> stats-filter: 0; // 0=all, 1=apps, 2=sites
+    in-out property <[TrafficBarItem]> traffic-history: [];
+    in-out property <[TrafficEntryItem]> top-apps: [];
+    in-out property <[TrafficEntryItem]> top-domains: [];
+
+    // Active profile & lists
+    in-out property <string> active-profile-name: "Не выбран";
+    in-out property <string> active-profile-proto: "";
+    in-out property <[string]> server-names: [];
+    in-out property <int> selected-server-index: -1;
+    in-out property <[ServerItem]> servers: [];
+    in-out property <[AppRuleItem]> app-rules: [];
+    in-out property <[DomainRuleItem]> domain-rules: [];
+    in-out property <[ScannedAppItem]> scanned-apps: [];
+    in-out property <[LogItem]> logs: [];
+
+    // Counters
+    in-out property <int> app-rules-count: 0;
+    in-out property <int> domain-rules-count: 0;
+
+    // Settings
+    in-out property <int> vpn-mode: 0; // 0=tun, 1=system_proxy, 2=both
+    in-out property <int> routing-preset: 0; // 0=bypass_ru, 1=global, 2=only_rules
+    in-out property <int> default-action: 0; // 0=proxy, 1=direct, 2=block
+    in-out property <string> dns-server: "1.1.1.1";
+    in-out property <string> mixed-listen: "127.0.0.1";
+    in-out property <string> mixed-port: "10808";
+    in-out property <string> mtu-value: "9000";
+    in-out property <bool> strict-route: true;
+    in-out property <bool> direct-dns-doh: true;
+    in-out property <bool> route-local-traffic: false;
+    in-out property <bool> minimize-to-tray: true;
+    in-out property <bool> auto-connect: false;
+    in-out property <bool> send-hwid: true;
+    in-out property <int> theme-preset: 0;
+
+    // Form inputs
+    in-out property <string> uri-input: "";
+    in-out property <string> sub-name-input: "";
+    in-out property <string> sub-url-input: "";
+    in-out property <string> app-manual-input: "";
+    in-out property <int> app-manual-action: 0;
+    in-out property <string> app-manual-dns: "";
+    in-out property <string> app-search-input: "";
+    in-out property <int> domain-type-input: 0;
+    in-out property <string> domain-value-input: "";
+    in-out property <string> domain-note-input: "";
+    in-out property <string> domain-dns-input: "";
+    in-out property <int> domain-action-input: 0;
+
+    // Callbacks
+    callback toggle-connect();
+    callback select-server-by-id(string);
+    callback select-server-index(int);
+    callback delete-server(string);
+    callback import-uri(string);
+    callback import-from-clipboard();
+    callback paste-to-uri();
+    callback paste-to-sub-url();
+    callback add-subscription(string, string);
+    callback ping-all();
+    callback mode-changed(int);
+    callback preset-changed(int);
+    callback default-action-changed(int);
+    callback scan-apps();
+    callback app-search-changed(string);
+    callback add-app-rule(string, string, int, string);
+    callback toggle-app-rule(string);
+    callback change-app-rule-action(string, int);
+    callback change-app-rule-dns(string, string);
+    callback delete-app-rule(string);
+    callback add-domain-rule(int, string, string, int, string);
+    callback add-domain-preset(string, string, int);
+    callback add-recommended-domain-presets();
+    callback toggle-domain-rule(string);
+    callback change-domain-rule-action(string, int);
+    callback change-domain-rule-dns(string, string);
+    callback delete-domain-rule(string);
+    callback clear-logs();
+    callback stats-range-changed(int);
+    callback reset-stats();
+    callback save-settings();
+    callback theme-preset-changed(int);
+
+    HorizontalLayout {
+        spacing: 0px;
+
+        // M3 Navigation Drawer
+        Rectangle {
+            width: 224px;
+            background: Theme.surface-low;
+
+            VerticalLayout {
+                padding: 14px;
+                spacing: 8px;
+
+                // App brand header
+                HorizontalLayout {
+                    spacing: 10px;
+                    padding-left: 8px;
+                    padding-top: 6px;
+                    padding-bottom: 10px;
+
+                    Rectangle {
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 12px;
+                        background: Theme.primary-container;
+                        Text {
+                            text: "W";
+                            font-size: 16px;
+                            font-weight: 700;
+                            color: Theme.on-primary-container;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 1px;
+                        alignment: center;
+                        Text {
+                            text: "WBear. VPN";
+                            font-size: 14px;
+                            font-weight: 700;
+                            color: Theme.on-surface;
+                        }
+                        Text {
+                            text: "sing-box · Rust";
+                            font-size: 10px;
+                            color: Theme.on-surface-variant;
+                        }
+                    }
+                }
+
+                NavPill { label: "Подключение"; active: active-tab == 0; clicked => { active-tab = 0; } }
+                NavPill { label: "Серверы"; active: active-tab == 1; clicked => { active-tab = 1; } }
+                NavPill { label: "Приложения"; active: active-tab == 2; clicked => { active-tab = 2; } }
+                NavPill { label: "Сайты и IP"; active: active-tab == 3; clicked => { active-tab = 3; } }
+                NavPill { label: "Статистика"; active: active-tab == 4; clicked => { active-tab = 4; } }
+                NavPill { label: "Логи"; active: active-tab == 5; clicked => { active-tab = 5; } }
+                NavPill { label: "Настройки"; active: active-tab == 6; clicked => { active-tab = 6; } }
+
+                Rectangle { vertical-stretch: 1; }
+
+                // TUN status chip
+                Rectangle {
+                    height: 30px;
+                    border-radius: 15px;
+                    background: tun-ready ? Theme.primary-container : Theme.tertiary-container;
+                    Text {
+                        text: tun-ready ? "TUN готов" : "Без прав TUN";
+                        font-size: 11px;
+                        font-weight: 600;
+                        color: tun-ready ? Theme.on-primary-container : Theme.on-tertiary-container;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                // Tonal status card
+                Rectangle {
+                    border-radius: 20px;
+                    background: Theme.surface-container;
+                    VerticalLayout {
+                        padding: 14px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            Text { text: "Статус"; font-size: 11px; color: Theme.on-surface-variant; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Text {
+                                text: status == 2 ? "Online" : status == 1 ? "Connecting" : status == 3 ? "Error" : "Offline";
+                                font-size: 11px;
+                                font-weight: 700;
+                                color: status == 2 ? Theme.primary : status == 3 ? Theme.error : Theme.on-surface-variant;
+                            }
+                        }
+                        HorizontalLayout {
+                            Text { text: "Режим"; font-size: 11px; color: Theme.on-surface-variant; }
+                            Rectangle { horizontal-stretch: 1; }
+                            Rectangle {
+                                height: 20px;
+                                border-radius: 10px;
+                                background: Theme.surface-highest;
+                                HorizontalLayout {
+                                    padding-left: 8px;
+                                    padding-right: 8px;
+                                    Text {
+                                        text: vpn-mode == 0 ? "TUN" : vpn-mode == 1 ? "PROXY" : "BOTH";
+                                        font-size: 10px;
+                                        font-weight: 600;
+                                        color: Theme.on-surface;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Main Content Area
+        Rectangle {
+            horizontal-stretch: 1;
+            background: Theme.surface;
+
+            // TAB 0: DASHBOARD
+            if active-tab == 0: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    // Hero Power Card
+                    Rectangle {
+                        border-radius: 28px;
+                        background: Theme.surface-low;
+
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 16px;
+                            alignment: center;
+
+                            // Morphing Material You Power Button
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 144px;
+                                    height: 144px;
+                                    border-radius: status == 2 ? 36px : (power-ta.has-hover ? 48px : 72px);
+                                    background: status == 2
+                                        ? Theme.primary
+                                        : status == 1
+                                            ? Theme.primary-container
+                                            : (power-ta.has-hover ? Theme.primary-container : Theme.surface-high);
+                                    animate border-radius { duration: 250ms; easing: ease-out; }
+                                    animate background { duration: 200ms; }
+
+                                    power-ta := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.toggle-connect(); }
+                                    }
+
+                                    Text {
+                                        text: status == 2 ? "ON" : status == 1 ? "..." : "⏻";
+                                        font-size: status == 2 ? 28px : 44px;
+                                        font-weight: 700;
+                                        color: status == 2 ? Theme.on-primary : Theme.on-primary-container;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            // Status label
+                            VerticalLayout {
+                                spacing: 6px;
+                                Text {
+                                    text: status == 2 ? "Подключено" : status == 1 ? "Подключение..." : status == 3 ? "Ошибка подключения" : "Отключено";
+                                    font-size: 22px;
+                                    font-weight: 600;
+                                    color: Theme.on-surface;
+                                    horizontal-alignment: center;
+                                }
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.active-profile-name;
+                                        font-size: 13px;
+                                        color: Theme.on-surface-variant;
+                                        vertical-alignment: center;
+                                    }
+                                    if root.active-profile-proto != "": Rectangle {
+                                        height: 22px;
+                                        border-radius: 11px;
+                                        background: Theme.secondary-container;
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            Text {
+                                                text: root.active-profile-proto;
+                                                font-size: 10px;
+                                                font-weight: 700;
+                                                color: Theme.on-secondary-container;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                }
+                                if root.error-msg != "": Rectangle {
+                                    border-radius: 16px;
+                                    background: Theme.error-container;
+                                    HorizontalLayout {
+                                        padding: 12px;
+                                        Text {
+                                            text: root.error-msg;
+                                            font-size: 12px;
+                                            color: Theme.on-error-container;
+                                            wrap: word-wrap;
+                                            horizontal-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Tonal Traffic Cards
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    border-radius: 22px;
+                                    background: Theme.surface-container;
+                                    HorizontalLayout {
+                                        padding: 16px;
+                                        spacing: 12px;
+                                        Rectangle {
+                                            width: 40px; height: 40px; border-radius: 14px;
+                                            background: Theme.primary-container;
+                                            Text {
+                                                text: "↓";
+                                                font-size: 18px; font-weight: 700;
+                                                color: Theme.on-primary-container;
+                                                horizontal-alignment: center; vertical-alignment: center;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "Загрузка"; font-size: 11px; color: Theme.on-surface-variant; }
+                                            Text { text: root.down-speed; font-size: 14px; font-weight: 700; color: Theme.on-surface; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text { text: root.down-total; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
+                                    }
+                                }
+
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    border-radius: 22px;
+                                    background: Theme.surface-container;
+                                    HorizontalLayout {
+                                        padding: 16px;
+                                        spacing: 12px;
+                                        Rectangle {
+                                            width: 40px; height: 40px; border-radius: 14px;
+                                            background: Theme.secondary-container;
+                                            Text {
+                                                text: "↑";
+                                                font-size: 18px; font-weight: 700;
+                                                color: Theme.on-secondary-container;
+                                                horizontal-alignment: center; vertical-alignment: center;
+                                            }
+                                        }
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Text { text: "Отдача"; font-size: 11px; color: Theme.on-surface-variant; }
+                                            Text { text: root.up-speed; font-size: 14px; font-weight: 700; color: Theme.on-surface; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                        Text { text: root.up-total; font-size: 12px; color: Theme.on-surface-variant; vertical-alignment: center; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick Controls Row
+                    HorizontalLayout {
+                        spacing: 12px;
+
+                        // Active server picker
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                alignment: start;
+                                padding: 16px;
+                                spacing: 10px;
+                                Text { text: "Активный сервер"; font-size: 12px; font-weight: 500; color: Theme.on-surface-variant; }
+                                ComboBox {
+                                    model: root.server-names;
+                                    current-index: root.selected-server-index;
+                                    selected(v) => { root.select-server-index(self.current-index); }
+                                }
+                            }
+                        }
+
+                        // VPN Mode Segmented Button
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                alignment: start;
+                                padding: 16px;
+                                spacing: 10px;
+                                Text { text: "Режим работы"; font-size: 12px; font-weight: 500; color: Theme.on-surface-variant; }
+                                Rectangle {
+                                    border-radius: 18px;
+                                    border-width: 1px;
+                                    border-color: Theme.outline-variant;
+                                    background: Theme.surface-low;
+                                    clip: true;
+                                    HorizontalLayout {
+                                        spacing: 0px;
+                                        SegmentedItem {
+                                            horizontal-stretch: 1;
+                                            label: "TUN";
+                                            selected: root.vpn-mode == 0;
+                                            clicked => { root.vpn-mode = 0; root.mode-changed(0); }
+                                        }
+                                        Rectangle { width: 1px; background: Theme.outline-variant; }
+                                        SegmentedItem {
+                                            horizontal-stretch: 1;
+                                            label: "Proxy";
+                                            selected: root.vpn-mode == 1;
+                                            clicked => { root.vpn-mode = 1; root.mode-changed(1); }
+                                        }
+                                        Rectangle { width: 1px; background: Theme.outline-variant; }
+                                        SegmentedItem {
+                                            horizontal-stretch: 1;
+                                            label: "Оба";
+                                            selected: root.vpn-mode == 2;
+                                            clicked => { root.vpn-mode = 2; root.mode-changed(2); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Routing preset
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                alignment: start;
+                                padding: 16px;
+                                spacing: 10px;
+                                Text { text: "Маршрутизация"; font-size: 12px; font-weight: 500; color: Theme.on-surface-variant; }
+                                ComboBox {
+                                    model: ["Обход РФ (.ru)", "Весь трафик", "Только правила"];
+                                    current-index: root.routing-preset;
+                                    selected(v) => { root.routing-preset = self.current-index; root.preset-changed(self.current-index); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Rules Summary Row
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            HorizontalLayout {
+                                padding: 18px;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text { text: "Правила приложений"; font-size: 14px; font-weight: 600; color: Theme.on-surface; }
+                                    Text { text: "Маршрутизация по процессам"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle {
+                                    width: 34px; height: 26px; border-radius: 13px;
+                                    background: Theme.surface-highest;
+                                    Text {
+                                        text: root.app-rules-count;
+                                        font-size: 12px; font-weight: 700; color: Theme.on-surface;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            HorizontalLayout {
+                                padding: 18px;
+                                VerticalLayout {
+                                    spacing: 2px;
+                                    Text { text: "Правила сайтов и IP"; font-size: 14px; font-weight: 600; color: Theme.on-surface; }
+                                    Text { text: "Домены, подсети и исключения"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                Rectangle {
+                                    width: 34px; height: 26px; border-radius: 13px;
+                                    background: Theme.surface-highest;
+                                    Text {
+                                        text: root.domain-rules-count;
+                                        font-size: 12px; font-weight: 700; color: Theme.on-surface;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 1: SERVERS
+            if active-tab == 1: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Серверы и подписки"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                            Text { text: "VLESS (Reality/TLS/WS/gRPC), VMess, Trojan, Shadowsocks"; font-size: 12px; color: Theme.on-surface-variant; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            M3Button {
+                                label: "Вставить из буфера";
+                                clicked => { root.import-from-clipboard(); }
+                            }
+                            M3Button {
+                                label: "Проверить пинг";
+                                primary-style: false;
+                                enabled-btn: root.servers.length > 0;
+                                clicked => { root.ping-all(); }
+                            }
+                        }
+                    }
+
+                    if root.feedback-msg != "": Rectangle {
+                        border-radius: 16px;
+                        background: root.feedback-is-error ? Theme.error-container : Theme.primary-container;
+                        HorizontalLayout {
+                            padding: 12px;
+                            Text {
+                                text: root.feedback-msg;
+                                font-size: 12px;
+                                font-weight: 500;
+                                color: root.feedback-is-error ? Theme.on-error-container : Theme.on-primary-container;
+                            }
+                        }
+                    }
+
+                    // Add URI card
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: "Добавить ссылку (URI) или URL подписки"; font-size: 12px; color: Theme.on-surface-variant; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    placeholder-text: "vless://... | vmess://... | trojan://... | ss://... | https://...";
+                                    text <=> root.uri-input;
+                                }
+                                M3Button {
+                                    label: "Вставить";
+                                    primary-style: false;
+                                    clicked => { root.paste-to-uri(); }
+                                }
+                                M3Button {
+                                    label: "Добавить";
+                                    clicked => { root.import-uri(root.uri-input); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Add Subscription card
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: "Добавить подписку по URL (с HWID)"; font-size: 12px; color: Theme.on-surface-variant; }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    width: 160px;
+                                    placeholder-text: "Название";
+                                    text <=> root.sub-name-input;
+                                }
+                                LineEdit {
+                                    horizontal-stretch: 1;
+                                    placeholder-text: "https://example.com/sub/...";
+                                    text <=> root.sub-url-input;
+                                }
+                                M3Button {
+                                    label: "Вставить";
+                                    primary-style: false;
+                                    clicked => { root.paste-to-sub-url(); }
+                                }
+                                M3Button {
+                                    label: "Загрузить";
+                                    primary-style: false;
+                                    clicked => { root.add-subscription(root.sub-name-input, root.sub-url-input); }
+                                }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "СЕРВЕРЫ (" + root.servers.length + ")";
+                        font-size: 11px;
+                        font-weight: 700;
+                        color: Theme.on-surface-variant;
+                    }
+
+                    if root.servers.length == 0: Rectangle {
+                        border-radius: 24px;
+                        border-width: 1px;
+                        border-color: Theme.outline-variant;
+                        background: Theme.surface-low;
+                        height: 110px;
+                        Text {
+                            text: "Список серверов пуст. Вставьте URI или добавьте подписку.";
+                            font-size: 13px;
+                            color: Theme.on-surface-variant;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    for srv in root.servers: Rectangle {
+                        border-radius: 22px;
+                        background: srv.selected ? Theme.primary-container : Theme.surface-container;
+
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 12px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 12px;
+
+                            TouchArea {
+                                horizontal-stretch: 1;
+                                mouse-cursor: pointer;
+                                clicked => { root.select-server-by-id(srv.id); }
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 12px;
+                                    Text {
+                                        text: srv.selected ? "●" : "○";
+                                        font-size: 14px;
+                                        color: srv.selected ? Theme.on-primary-container : Theme.outline;
+                                        vertical-alignment: center;
+                                    }
+                                    VerticalLayout {
+                                        horizontal-stretch: 1;
+                                        alignment: center;
+                                        spacing: 2px;
+                                        Text {
+                                            text: srv.name;
+                                            font-size: 13px;
+                                            font-weight: 600;
+                                            horizontal-alignment: left;
+                                            color: srv.selected ? Theme.on-primary-container : Theme.on-surface;
+                                        }
+                                        Text {
+                                            text: srv.address;
+                                            font-size: 11px;
+                                            horizontal-alignment: left;
+                                            color: srv.selected ? Theme.on-primary-container.transparentize(0.25) : Theme.on-surface-variant;
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                height: 24px; border-radius: 12px;
+                                background: srv.selected ? Theme.primary : Theme.secondary-container;
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 10px;
+                                    Text {
+                                        text: srv.protocol;
+                                        font-size: 10px; font-weight: 700;
+                                        color: srv.selected ? Theme.on-primary : Theme.on-secondary-container;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            if srv.latency != "": Text {
+                                text: srv.latency;
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: srv.latency == "timeout" ? Theme.error : (srv.selected ? Theme.on-primary-container : Theme.primary);
+                                vertical-alignment: center;
+                                min-width: 56px;
+                                horizontal-alignment: right;
+                            }
+
+                            Rectangle {
+                                width: 32px; height: 32px; border-radius: 16px;
+                                background: del-srv.has-hover ? Theme.error-container : transparent;
+                                del-srv := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.delete-server(srv.id); }
+                                }
+                                Text {
+                                    text: "✕";
+                                    font-size: 12px;
+                                    color: del-srv.has-hover ? Theme.on-error-container : Theme.on-surface-variant;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 2: APP ROUTING
+            if active-tab == 2: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Маршрутизация приложений"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                            Text { text: "В режиме TUN направляйте процессы через VPN, напрямую или в блок"; font-size: 12px; color: Theme.on-surface-variant; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        M3Button {
+                            label: "Найти приложения";
+                            clicked => { root.scan-apps(); }
+                        }
+                    }
+
+                    // Default fallback rule (when no app/site rule matches)
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Правило по умолчанию"; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                                Text { text: "Если для приложения или сайта не задано правило"; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                            Rectangle {
+                                width: 320px;
+                                border-radius: 18px;
+                                border-width: 1px;
+                                border-color: Theme.outline-variant;
+                                background: Theme.surface-low;
+                                clip: true;
+                                HorizontalLayout {
+                                    spacing: 0px;
+                                    SegmentedItem { horizontal-stretch: 1; label: "Через VPN"; selected: root.default-action == 0; clicked => { root.default-action = 0; root.default-action-changed(0); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Напрямую"; selected: root.default-action == 1; clicked => { root.default-action = 1; root.default-action-changed(1); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Без сети"; selected: root.default-action == 2; clicked => { root.default-action = 2; root.default-action-changed(2); } }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: "Процесс: firefox, discord...";
+                                text <=> root.app-manual-input;
+                            }
+                            LineEdit {
+                                width: 130px;
+                                placeholder-text: "Свой DNS (опц.)";
+                                text <=> root.app-manual-dns;
+                            }
+                            ComboBox {
+                                width: 135px;
+                                model: ["Через VPN", "Напрямую", "Без сети"];
+                                current-index <=> root.app-manual-action;
+                            }
+                            M3Button {
+                                label: "Добавить";
+                                primary-style: false;
+                                clicked => { root.add-app-rule(root.app-manual-input, root.app-manual-input, root.app-manual-action, root.app-manual-dns); }
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "АКТИВНЫЕ ПРАВИЛА (" + root.app-rules.length + ")";
+                        font-size: 11px; font-weight: 700; color: Theme.on-surface-variant;
+                    }
+
+                    for rule in root.app-rules: Rectangle {
+                        border-radius: 22px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            alignment: start;
+
+                            M3Switch {
+                                checked: rule.enabled;
+                                toggled(v) => { root.toggle-app-rule(rule.id); }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: rule.display-name; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                                Text { text: rule.process-name; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                            LineEdit {
+                                width: 120px;
+                                placeholder-text: "DNS (авто)";
+                                text: rule.custom-dns;
+                                accepted(v) => { root.change-app-rule-dns(rule.id, v); }
+                            }
+                            ComboBox {
+                                width: 130px;
+                                model: ["Через VPN", "Напрямую", "Без сети"];
+                                current-index: rule.action-index;
+                                selected(v) => { root.change-app-rule-action(rule.id, self.current-index); }
+                            }
+                            Rectangle {
+                                width: 32px; height: 32px; border-radius: 16px;
+                                background: del-app.has-hover ? Theme.error-container : transparent;
+                                del-app := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.delete-app-rule(rule.id); }
+                                }
+                                Text {
+                                    text: "✕"; font-size: 12px;
+                                    color: del-app.has-hover ? Theme.on-error-container : Theme.on-surface-variant;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.scanned-apps.length > 0 || root.app-search-input != "": HorizontalLayout {
+                        spacing: 12px;
+                        Text {
+                            text: "НАЙДЕННЫЕ ПРИЛОЖЕНИЯ (" + root.scanned-apps.length + ")";
+                            font-size: 11px; font-weight: 700; color: Theme.on-surface-variant;
+                            vertical-alignment: center;
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        LineEdit {
+                            width: 240px;
+                            placeholder-text: "Поиск приложений...";
+                            text <=> root.app-search-input;
+                            edited(v) => { root.app-search-changed(v); }
+                        }
+                    }
+
+                    for app in root.scanned-apps: Rectangle {
+                        border-radius: 18px;
+                        background: Theme.surface-low;
+                        HorizontalLayout {
+                            padding-left: 16px; padding-right: 12px; padding-top: 10px; padding-bottom: 10px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: app.name; font-size: 12px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                                Text { text: app.process-name + " · " + app.source; font-size: 10px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                            if !app.exists: Rectangle {
+                                width: 34px;
+                                height: 34px;
+                                border-radius: 17px;
+                                background: add-app-ta.has-hover ? Theme.primary : Theme.primary-container;
+                                animate background { duration: 140ms; }
+                                add-app-ta := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.add-app-rule(app.process-name, app.name, 0, ""); }
+                                }
+                                Text {
+                                    text: "+";
+                                    font-size: 18px;
+                                    font-weight: 600;
+                                    color: add-app-ta.has-hover ? Theme.on-primary : Theme.on-primary-container;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+                            if app.exists: Rectangle {
+                                height: 28px;
+                                border-radius: 14px;
+                                background: Theme.surface-highest;
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    Text {
+                                        text: "✓ Добавлено";
+                                        font-size: 11px;
+                                        font-weight: 600;
+                                        color: Theme.on-surface-variant;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 3: DOMAIN ROUTING
+            if active-tab == 3: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "Маршрутизация сайтов и IP"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                        Text { text: "Домены, суффиксы (.example.com), ключевые слова и подсети CIDR"; font-size: 12px; color: Theme.on-surface-variant; }
+                    }
+
+                    // Default fallback rule (when no app/site rule matches)
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                Text { text: "Правило по умолчанию"; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                                Text { text: "Если для приложения или сайта не задано правило"; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                            Rectangle {
+                                width: 320px;
+                                border-radius: 18px;
+                                border-width: 1px;
+                                border-color: Theme.outline-variant;
+                                background: Theme.surface-low;
+                                clip: true;
+                                HorizontalLayout {
+                                    spacing: 0px;
+                                    SegmentedItem { horizontal-stretch: 1; label: "Через VPN"; selected: root.default-action == 0; clicked => { root.default-action = 0; root.default-action-changed(0); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Напрямую"; selected: root.default-action == 1; clicked => { root.default-action = 1; root.default-action-changed(1); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Без сети"; selected: root.default-action == 2; clicked => { root.default-action = 2; root.default-action-changed(2); } }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            ComboBox {
+                                width: 155px;
+                                model: ["Суффикс (.site)", "Точный домен", "Ключ. слово", "IP / CIDR"];
+                                current-index <=> root.domain-type-input;
+                            }
+                            LineEdit {
+                                horizontal-stretch: 1;
+                                placeholder-text: ".example.com";
+                                text <=> root.domain-value-input;
+                            }
+                            LineEdit {
+                                width: 105px;
+                                placeholder-text: "Заметка";
+                                text <=> root.domain-note-input;
+                            }
+                            LineEdit {
+                                width: 120px;
+                                placeholder-text: "DNS (опц.)";
+                                text <=> root.domain-dns-input;
+                            }
+                            ComboBox {
+                                width: 125px;
+                                model: ["Через VPN", "Напрямую", "Без сети"];
+                                current-index <=> root.domain-action-input;
+                            }
+                            M3Button {
+                                label: "Добавить";
+                                clicked => {
+                                    root.add-domain-rule(
+                                        root.domain-type-input,
+                                        root.domain-value-input,
+                                        root.domain-note-input,
+                                        root.domain-action-input,
+                                        root.domain-dns-input
+                                    );
+                                }
+                            }
+                        }
+                    }
+
+                    // Quick presets
+                    HorizontalLayout {
+                        spacing: 8px;
+                        M3Button { height: 30px; label: "+ Все нужные (YT/Discord/AI)"; clicked => { root.add-recommended-domain-presets(); } }
+                        M3Button { height: 30px; label: "+ YouTube"; primary-style: false; clicked => { root.add-domain-preset(".youtube.com", "YouTube", 0); } }
+                        M3Button { height: 30px; label: "+ googlevideo"; primary-style: false; clicked => { root.add-domain-preset(".googlevideo.com", "YouTube Media", 0); } }
+                        M3Button { height: 30px; label: "+ Discord"; primary-style: false; clicked => { root.add-domain-preset(".discord.com", "Discord", 0); } }
+                        M3Button { height: 30px; label: "+ ChatGPT"; primary-style: false; clicked => { root.add-domain-preset(".openai.com", "ChatGPT", 0); } }
+                        M3Button { height: 30px; label: "+ Госуслуги"; primary-style: false; clicked => { root.add-domain-preset(".gosuslugi.ru", "Госуслуги", 1); } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+
+                    Text {
+                        text: "ПРАВИЛА (" + root.domain-rules.length + ")";
+                        font-size: 11px; font-weight: 700; color: Theme.on-surface-variant;
+                    }
+
+                    for rule in root.domain-rules: Rectangle {
+                        border-radius: 22px;
+                        background: Theme.surface-container;
+                        HorizontalLayout {
+                            padding: 14px;
+                            spacing: 12px;
+
+                            M3Switch {
+                                checked: rule.enabled;
+                                toggled(v) => { root.toggle-domain-rule(rule.id); }
+                            }
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                alignment: center;
+                                spacing: 2px;
+                                HorizontalLayout {
+                                    alignment: start;
+                                    spacing: 8px;
+                                    Text { text: rule.value; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                                    if rule.note != "": Text { text: rule.note; font-size: 11px; color: Theme.on-surface-variant; vertical-alignment: center; }
+                                }
+                                Text { text: rule.rule-type; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                            LineEdit {
+                                width: 120px;
+                                placeholder-text: "DNS (авто)";
+                                text: rule.custom-dns;
+                                accepted(v) => { root.change-domain-rule-dns(rule.id, v); }
+                            }
+                            ComboBox {
+                                width: 130px;
+                                model: ["Через VPN", "Напрямую", "Без сети"];
+                                current-index: rule.action-index;
+                                selected(v) => { root.change-domain-rule-action(rule.id, self.current-index); }
+                            }
+                            Rectangle {
+                                width: 32px; height: 32px; border-radius: 16px;
+                                background: del-dom.has-hover ? Theme.error-container : transparent;
+                                del-dom := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.delete-domain-rule(rule.id); }
+                                }
+                                Text {
+                                    text: "✕"; font-size: 12px;
+                                    color: del-dom.has-hover ? Theme.on-error-container : Theme.on-surface-variant;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 4: STATISTICS
+            if active-tab == 4: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    HorizontalLayout {
+                        VerticalLayout {
+                            spacing: 2px;
+                            Text { text: "Статистика трафика"; font-size: 22px; font-weight: 600; color: Theme.on-surface; horizontal-alignment: left; }
+                            Text { text: "Разбивка трафика напрямую и через VPN по приложениям и сайтам"; font-size: 12px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        HorizontalLayout {
+                            spacing: 10px;
+                            Rectangle {
+                                width: 290px;
+                                height: 36px;
+                                border-radius: 18px;
+                                border-width: 1px;
+                                border-color: Theme.outline-variant;
+                                background: Theme.surface-low;
+                                clip: true;
+                                HorizontalLayout {
+                                    spacing: 0px;
+                                    SegmentedItem { horizontal-stretch: 1; label: "24 часа"; selected: root.stats-range == 0; clicked => { root.stats-range = 0; root.stats-range-changed(0); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Месяц"; selected: root.stats-range == 1; clicked => { root.stats-range = 1; root.stats-range-changed(1); } }
+                                    Rectangle { width: 1px; background: Theme.outline-variant; }
+                                    SegmentedItem { horizontal-stretch: 1; label: "Всё время"; selected: root.stats-range == 2; clicked => { root.stats-range = 2; root.stats-range-changed(2); } }
+                                }
+                            }
+                            M3Button { label: "Сбросить"; primary-style: false; clicked => { root.reset-stats(); } }
+                        }
+                    }
+
+                    // Summary KPI Cards
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.primary-container;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 4px;
+                                Text { text: "Через VPN"; font-size: 11px; color: Theme.on-primary-container.transparentize(0.2); horizontal-alignment: left; }
+                                Text { text: root.proxy-total; font-size: 20px; font-weight: 700; color: Theme.on-primary-container; horizontal-alignment: left; }
+                                Text { text: root.proxy-pct-label + " от общего трафика"; font-size: 11px; color: Theme.on-primary-container.transparentize(0.25); horizontal-alignment: left; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.secondary-container;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 4px;
+                                Text { text: "Напрямую (Direct)"; font-size: 11px; color: Theme.on-secondary-container.transparentize(0.2); horizontal-alignment: left; }
+                                Text { text: root.direct-total; font-size: 20px; font-weight: 700; color: Theme.on-secondary-container; horizontal-alignment: left; }
+                                Text { text: root.direct-pct-label + " от общего трафика"; font-size: 11px; color: Theme.on-secondary-container.transparentize(0.25); horizontal-alignment: left; }
+                            }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1;
+                            border-radius: 24px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                padding: 16px;
+                                spacing: 4px;
+                                Text { text: "Активные соединения"; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                                Text { text: root.active-connections; font-size: 20px; font-weight: 700; color: Theme.on-surface; horizontal-alignment: left; }
+                                Text { text: "Всего: ↓ " + root.down-total + " · ↑ " + root.up-total; font-size: 11px; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                            }
+                        }
+                    }
+
+                    // Stacked Ratio Bar
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                Text { text: "Соотношение VPN / Direct"; font-size: 13px; font-weight: 600; color: Theme.on-surface; }
+                                Rectangle { horizontal-stretch: 1; }
+                                Text { text: "VPN " + root.proxy-pct-label + "  ·  Direct " + root.direct-pct-label; font-size: 11px; color: Theme.on-surface-variant; }
+                            }
+                            Rectangle {
+                                height: 18px;
+                                border-radius: 9px;
+                                background: Theme.secondary-container;
+                                clip: true;
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    height: parent.height;
+                                    width: parent.width * root.proxy-ratio;
+                                    border-radius: 9px;
+                                    background: Theme.primary;
+                                    animate width { duration: 250ms; }
+                                }
+                            }
+                        }
+                    }
+
+                    // Live 24-bar Throughput Chart
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 18px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                Text {
+                                    text: root.stats-range == 0 ? "Трафик за последние 24 часа (по часам)"
+                                        : root.stats-range == 1 ? "Трафик за последние 30 дней (по дням)"
+                                        : "Трафик за всё время (по дням)";
+                                    font-size: 13px; font-weight: 600; color: Theme.on-surface;
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.primary; y: 2px; }
+                                        Text { text: "VPN"; font-size: 11px; color: Theme.on-surface-variant; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 5px;
+                                        Rectangle { width: 10px; height: 10px; border-radius: 5px; background: Theme.secondary-container; y: 2px; }
+                                        Text { text: "Direct"; font-size: 11px; color: Theme.on-surface-variant; }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: 110px;
+                                border-radius: 16px;
+                                background: Theme.surface-low;
+                                HorizontalLayout {
+                                    padding: 12px;
+                                    spacing: 6px;
+                                    alignment: end;
+                                    for bar in root.traffic-history: Rectangle {
+                                        horizontal-stretch: 1;
+                                        height: 86px;
+                                        background: transparent;
+                                        VerticalLayout {
+                                            alignment: end;
+                                            spacing: 2px;
+                                            if bar.proxy-pct > 0.01: Rectangle {
+                                                height: max(3px, 82px * bar.proxy-pct);
+                                                border-radius: 4px;
+                                                background: Theme.primary;
+                                            }
+                                            if bar.direct-pct > 0.01: Rectangle {
+                                                height: max(3px, 82px * bar.direct-pct);
+                                                border-radius: 4px;
+                                                background: Theme.secondary-container;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Filter Switcher
+                    Rectangle {
+                        border-radius: 18px;
+                        border-width: 1px;
+                        border-color: Theme.outline-variant;
+                        background: Theme.surface-low;
+                        clip: true;
+                        width: 320px;
+                        HorizontalLayout {
+                            spacing: 0px;
+                            SegmentedItem { horizontal-stretch: 1; label: "Всё"; selected: root.stats-filter == 0; clicked => { root.stats-filter = 0; } }
+                            Rectangle { width: 1px; background: Theme.outline-variant; }
+                            SegmentedItem { horizontal-stretch: 1; label: "Приложения"; selected: root.stats-filter == 1; clicked => { root.stats-filter = 1; } }
+                            Rectangle { width: 1px; background: Theme.outline-variant; }
+                            SegmentedItem { horizontal-stretch: 1; label: "Сайты"; selected: root.stats-filter == 2; clicked => { root.stats-filter = 2; } }
+                        }
+                    }
+
+                    // Top Apps Breakdown
+                    if root.stats-filter == 0 || root.stats-filter == 1: VerticalLayout {
+                        spacing: 8px;
+                        Text { text: "ТРАФИК ПО ПРИЛОЖЕНИЯМ"; font-size: 11px; font-weight: 700; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                        if root.top-apps.length == 0: Rectangle {
+                            border-radius: 20px;
+                            background: Theme.surface-low;
+                            height: 60px;
+                            Text { text: "Данных пока нет — подключите VPN и откройте браузер или приложение."; font-size: 12px; color: Theme.on-surface-variant; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        for item in root.top-apps: Rectangle {
+                            border-radius: 20px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: item.name; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-stretch: 1; horizontal-alignment: left; }
+                                    Rectangle {
+                                        height: 20px; border-radius: 10px;
+                                        background: item.is-proxy ? Theme.primary-container : Theme.secondary-container;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px;
+                                            Text {
+                                                text: item.is-proxy ? "VPN" : "Direct";
+                                                font-size: 10px; font-weight: 700;
+                                                color: item.is-proxy ? Theme.on-primary-container : Theme.on-secondary-container;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    Text { text: item.bytes-label; font-size: 12px; font-weight: 600; color: Theme.on-surface; min-width: 72px; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    height: 6px; border-radius: 3px; background: Theme.surface-highest; clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        width: parent.width * item.ratio;
+                                        height: 6px; border-radius: 3px;
+                                        background: item.is-proxy ? Theme.primary : Theme.outline;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Top Sites / Domains Breakdown
+                    if root.stats-filter == 0 || root.stats-filter == 2: VerticalLayout {
+                        spacing: 8px;
+                        Text { text: "ТРАФИК ПО САЙТАМ И IP"; font-size: 11px; font-weight: 700; color: Theme.on-surface-variant; horizontal-alignment: left; }
+                        if root.top-domains.length == 0: Rectangle {
+                            border-radius: 20px;
+                            background: Theme.surface-low;
+                            height: 60px;
+                            Text { text: "Данных пока нет — откройте несколько сайтов при активном подключении."; font-size: 12px; color: Theme.on-surface-variant; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        for item in root.top-domains: Rectangle {
+                            border-radius: 20px;
+                            background: Theme.surface-container;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: item.name; font-size: 13px; font-weight: 600; color: Theme.on-surface; horizontal-stretch: 1; horizontal-alignment: left; }
+                                    Rectangle {
+                                        height: 20px; border-radius: 10px;
+                                        background: item.is-proxy ? Theme.primary-container : Theme.secondary-container;
+                                        HorizontalLayout {
+                                            padding-left: 8px; padding-right: 8px;
+                                            Text {
+                                                text: item.is-proxy ? "VPN" : "Direct";
+                                                font-size: 10px; font-weight: 700;
+                                                color: item.is-proxy ? Theme.on-primary-container : Theme.on-secondary-container;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    Text { text: item.bytes-label; font-size: 12px; font-weight: 600; color: Theme.on-surface; min-width: 72px; horizontal-alignment: right; }
+                                }
+                                Rectangle {
+                                    height: 6px; border-radius: 3px; background: Theme.surface-highest; clip: true;
+                                    Rectangle {
+                                        x: 0px;
+                                        width: parent.width * item.ratio;
+                                        height: 6px; border-radius: 3px;
+                                        background: item.is-proxy ? Theme.primary : Theme.outline;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 5: LOGS
+            if active-tab == 5: VerticalLayout {
+                padding: 24px;
+                spacing: 14px;
+
+                HorizontalLayout {
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "Логи ядра sing-box"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                        Text { text: "События маршрутизации и подключения в реальном времени"; font-size: 12px; color: Theme.on-surface-variant; }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    M3Button { label: "Очистить"; primary-style: false; clicked => { root.clear-logs(); } }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 24px;
+                    background: Theme.surface-lowest;
+                    clip: true;
+
+                    ScrollView {
+                        VerticalLayout {
+                            alignment: start;
+                            padding: 16px;
+                            spacing: 4px;
+
+                            if root.logs.length == 0: Text {
+                                text: "Логов пока нет. Запустите подключение...";
+                                font-size: 12px;
+                                color: Theme.outline;
+                            }
+
+                            for entry in root.logs: HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: "[" + entry.time + "]";
+                                    font-size: 11px;
+                                    color: Theme.outline;
+                                }
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: entry.message;
+                                    font-size: 11px;
+                                    color: entry.level == "error" ? Theme.error : entry.level == "warn" ? Theme.on-tertiary-container : Theme.on-surface-variant;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // TAB 6: SETTINGS
+            if active-tab == 6: ScrollView {
+                VerticalLayout {
+                    alignment: start;
+                    padding: 24px;
+                    spacing: 16px;
+
+                    VerticalLayout {
+                        spacing: 2px;
+                        Text { text: "Настройки"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                        Text { text: "Параметры TUN, DNS, портов и Material You палитры"; font-size: 12px; color: Theme.on-surface-variant; }
+                    }
+
+                    // Theme Studio Card
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 14px;
+                            Text { text: "Material You палитра"; font-size: 14px; font-weight: 600; color: Theme.on-surface; }
+                            Text { text: "Все оттенки поверхностей, кнопок и рамок переключаются мгновенно"; font-size: 11px; color: Theme.on-surface-variant; }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                M3Button { label: "Noir"; primary-style: root.theme-preset == 0; clicked => { root.theme-preset = 0; Theme.apply-preset(0); root.theme-preset-changed(0); } }
+                                M3Button { label: "Iris Blue"; primary-style: root.theme-preset == 1; clicked => { root.theme-preset = 1; Theme.apply-preset(1); root.theme-preset-changed(1); } }
+                                M3Button { label: "Ocean"; primary-style: root.theme-preset == 2; clicked => { root.theme-preset = 2; Theme.apply-preset(2); root.theme-preset-changed(2); } }
+                                M3Button { label: "Sage"; primary-style: root.theme-preset == 3; clicked => { root.theme-preset = 3; Theme.apply-preset(3); root.theme-preset-changed(3); } }
+                                M3Button { label: "Coral"; primary-style: root.theme-preset == 4; clicked => { root.theme-preset = 4; Theme.apply-preset(4); root.theme-preset-changed(4); } }
+                                M3Button { label: "AMOLED"; primary-style: root.theme-preset == 5; clicked => { root.theme-preset = 5; Theme.apply-preset(5); root.theme-preset-changed(5); } }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Theme.primary; }
+                                Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Theme.primary-container; }
+                                Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Theme.secondary-container; }
+                                Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Theme.tertiary-container; }
+                                Rectangle { width: 24px; height: 24px; border-radius: 12px; background: Theme.surface-highest; }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                        }
+                    }
+
+                    // Network & Behavior Card
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 14px;
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "DNS-сервер (DoH)"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Для удалённого резолва через VPN"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                LineEdit { width: 160px; text <=> root.dns-server; }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Адрес Mixed Proxy (listen)"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "127.0.0.1 — только этот ПК, 0.0.0.0 — доступ из LAN"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                LineEdit { width: 140px; placeholder-text: "127.0.0.1"; text <=> root.mixed-listen; }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Порт Mixed Proxy (HTTP/SOCKS5)"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Локальный прокси-порт"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                LineEdit { width: 110px; text <=> root.mixed-port; }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "MTU для TUN"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Рекомендуется 9000 или 1500"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                LineEdit { width: 110px; text <=> root.mtu-value; }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Strict Route (защита от утечек)"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Блокировать трафик мимо TUN"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.strict-route; toggled(v) => { root.strict-route = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Шифровать DNS (DoH) для прямого трафика"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "HTTPS вместо открытого UDP (порт 53) для Direct и своих DNS"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.direct-dns-doh; toggled(v) => { root.direct-dns-doh = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Локальный трафик (LAN) через ядро"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Направлять 192.168.x.x / 10.x.x.x через sing-box для правил и статистики"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.route-local-traffic; toggled(v) => { root.route-local-traffic = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Сворачивать в трей при закрытии"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Продолжать работу в системном трее (Linux / Windows)"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.minimize-to-tray; toggled(v) => { root.minimize-to-tray = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Автоподключение при запуске"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "Автоматически включать выбранный сервер"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.auto-connect; toggled(v) => { root.auto-connect = v; root.save-settings(); } }
+                            }
+
+                            Rectangle { height: 1px; background: Theme.outline-variant; }
+
+                            HorizontalLayout {
+                                VerticalLayout {
+                                    Text { text: "Отправлять HWID при загрузке подписок"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
+                                    Text { text: "x-hwid, x-device-os, x-ver-os, x-device-model"; font-size: 11px; color: Theme.on-surface-variant; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Switch { checked: root.send-hwid; toggled(v) => { root.send-hwid = v; root.save-settings(); } }
+                            }
+
+                            HorizontalLayout {
+                                alignment: end;
+                                M3Button { label: "Сохранить настройки"; clicked => { root.save-settings(); } }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
