@@ -10,7 +10,7 @@ use tokio::net::TcpStream;
 use tokio::process::{Child, Command as TokioCommand};
 use tokio::sync::Mutex;
 
-use super::storage::get_app_data_dir;
+use super::storage::{atomic_write_private, get_app_data_dir};
 use super::types::{ConnectionStatus, TrafficStats};
 
 pub fn get_singbox_binary_path() -> PathBuf {
@@ -56,9 +56,21 @@ pub fn check_can_run_tun() -> bool {
         if bin.exists() {
             for getcap in ["getcap", "/sbin/getcap", "/usr/sbin/getcap"] {
                 if let Ok(out) = Command::new(getcap).arg(&bin).output() {
-                    let text = String::from_utf8_lossy(&out.stdout);
-                    if text.to_lowercase().contains("cap_net_admin") {
-                        return true;
+                    let text = String::from_utf8_lossy(&out.stdout).to_lowercase();
+                    // Require cap_net_admin in the effective+permitted (=ep / =eip) capability set
+                    if let Some((_, caps)) = text.split_once("cap_net_admin") {
+                        if let Some(flags) = caps.split([' ', ',']).next() {
+                            if flags.contains('=') && flags.contains('e') && flags.contains('p') {
+                                return true;
+                            }
+                        }
+                    }
+                    // Fallback for multi-capability syntax like "cap_net_bind_service,cap_net_admin=ep"
+                    if let Some((_, rhs)) = text.split_once('=') {
+                        let lhs = text.split('=').next().unwrap_or("");
+                        if lhs.contains("cap_net_admin") && rhs.contains('e') && rhs.contains('p') {
+                            return true;
+                        }
                     }
                 }
             }
@@ -99,6 +111,7 @@ impl SingboxRunner {
         &self,
         config: &Value,
         clash_api_port: u16,
+        clash_api_secret: String,
         stats_enabled: Arc<AtomicBool>,
         window_visible: Arc<AtomicBool>,
         on_status: FStatus,
@@ -118,12 +131,9 @@ impl SingboxRunner {
         }
 
         let cfg_path = get_config_path();
-        if let Some(parent) = cfg_path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let cfg_str = serde_json::to_string_pretty(config)
             .map_err(|e| format!("Ошибка сериализации конфига: {e}"))?;
-        std::fs::write(&cfg_path, cfg_str)
+        atomic_write_private(&cfg_path, cfg_str.as_bytes())
             .map_err(|e| format!("Ошибка записи конфига: {e}"))?;
 
         let check = TokioCommand::new(&bin)
@@ -213,8 +223,9 @@ impl SingboxRunner {
             // Use HTTP/1.0 so sing-box's Clash API never sends Transfer-Encoding: chunked
             // (which breaks serde_json parsing when many connections are active).
             let req = format!(
-                "GET /connections HTTP/1.0\r\nHost: 127.0.0.1:{clash_api_port}\r\n\r\n"
+                "GET /connections HTTP/1.0\r\nHost: 127.0.0.1:{clash_api_port}\r\nAuthorization: Bearer {clash_api_secret}\r\n\r\n"
             );
+            let mut read_buf = Vec::with_capacity(16384);
 
             let mut last_poll = Instant::now();
             loop {
@@ -255,7 +266,7 @@ impl SingboxRunner {
 
                 // Always poll Clash API so statistics stay accurate even while minimized in tray
                 // (UI redraws are skipped in main.rs when window_visible is false).
-                if let Some(data) = fetch_clash_json(clash_api_port, &req).await {
+                if let Some(data) = fetch_clash_json(clash_api_port, &req, &mut read_buf).await {
                     let up_total = data.get("uploadTotal").and_then(|v| v.as_u64()).unwrap_or(0);
                     let down_total = data.get("downloadTotal").and_then(|v| v.as_u64()).unwrap_or(0);
                     let mut proxy_delta = 0u64;
@@ -385,19 +396,19 @@ impl SingboxRunner {
     }
 }
 
-async fn fetch_clash_json(port: u16, req: &str) -> Option<Value> {
+async fn fetch_clash_json(port: u16, req: &str, buf: &mut Vec<u8>) -> Option<Value> {
     let addr = format!("127.0.0.1:{port}");
     let mut stream = tokio::time::timeout(Duration::from_millis(1200), TcpStream::connect(addr))
         .await
         .ok()?
         .ok()?;
     stream.write_all(req.as_bytes()).await.ok()?;
-    let mut buf = Vec::with_capacity(16384);
-    tokio::time::timeout(Duration::from_millis(1500), stream.read_to_end(&mut buf))
+    buf.clear();
+    tokio::time::timeout(Duration::from_millis(1500), stream.read_to_end(buf))
         .await
         .ok()?
         .ok()?;
-    let text = std::str::from_utf8(&buf).ok()?;
+    let text = std::str::from_utf8(buf).ok()?;
     let body = text.split_once("\r\n\r\n")?.1;
     let json_start = body.find('{')?;
     let json_end = body.rfind('}')?;

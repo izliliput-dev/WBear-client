@@ -1,9 +1,12 @@
+use std::io::Read;
 use std::time::Duration;
 
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 
 use super::hwid::{get_device_hwid, get_device_os, get_hostname};
+
+const MAX_SUBSCRIPTION_BYTES: u64 = 5 * 1024 * 1024; // 5 MB safety limit
 
 const SUB_USER_AGENTS: [&str; 4] = [
     "v2RayTun/3.0.0",
@@ -41,7 +44,13 @@ fn fetch_subscription_blocking(
         .build();
 
     let mut last_error = String::new();
-    let hwid = if send_hwid { Some(get_device_hwid()) } else { None };
+    // Never transmit device HWID over unencrypted plaintext HTTP
+    let is_https = url.trim().to_ascii_lowercase().starts_with("https://");
+    let hwid = if send_hwid && is_https {
+        Some(get_device_hwid())
+    } else {
+        None
+    };
     let os_name = get_device_os();
     let host = get_hostname();
 
@@ -67,7 +76,12 @@ fn fetch_subscription_blocking(
                         }
                     }
                 }
-                let text = res.into_string().unwrap_or_default();
+                let mut buf = Vec::new();
+                res.into_reader()
+                    .take(MAX_SUBSCRIPTION_BYTES)
+                    .read_to_end(&mut buf)
+                    .map_err(|e| format!("Ошибка чтения ответа: {e}"))?;
+                let text = String::from_utf8_lossy(&buf).to_string();
                 return Ok((text, title));
             }
             Err(ureq::Error::Status(code, _)) => {

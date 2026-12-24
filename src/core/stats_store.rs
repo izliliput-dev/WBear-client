@@ -2,11 +2,14 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
 
-use chrono::{Duration, Local, NaiveDateTime};
+use chrono::{Duration, Local, NaiveDateTime, Timelike};
 use serde::{Deserialize, Serialize};
 
-use super::storage::get_app_data_dir;
+use super::storage::{atomic_write_private, get_app_data_dir};
 use super::types::TrafficBreakdownItem;
+
+const MAX_RETENTION_DAYS: i64 = 90;
+const MAX_DOMAINS_PER_BUCKET: usize = 200;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct StatsBucket {
@@ -50,11 +53,8 @@ pub fn load_stats() -> StatsStore {
 
 pub fn save_stats(store: &StatsStore) {
     let path = get_stats_path();
-    if let Some(parent) = path.parent() {
-        let _ = fs::create_dir_all(parent);
-    }
     if let Ok(json) = serde_json::to_string(store) {
-        let _ = fs::write(path, json);
+        let _ = atomic_write_private(&path, json.as_bytes());
     }
 }
 
@@ -94,12 +94,35 @@ impl StatsStore {
         }
     }
 
+    /// Prune buckets older than 90 days and cap per-bucket domains so disk usage stays bounded.
+    pub fn prune(&mut self) {
+        let cutoff = Local::now().naive_local() - Duration::days(MAX_RETENTION_DAYS);
+        self.buckets.retain(|key, _| {
+            parse_hour_key(key).map(|dt| dt >= cutoff).unwrap_or(true)
+        });
+        for bucket in self.buckets.values_mut() {
+            if bucket.domains.len() > MAX_DOMAINS_PER_BUCKET {
+                let mut entries: Vec<(String, (u64, bool))> = bucket.domains.drain().collect();
+                entries.sort_by(|a, b| b.1 .0.cmp(&a.1 .0));
+                entries.truncate(MAX_DOMAINS_PER_BUCKET);
+                bucket.domains = entries.into_iter().collect();
+            }
+        }
+    }
+
     /// range: 0 = 24 hours, 1 = 30 days (month), 2 = all time
     pub fn aggregate(&self, range: i32) -> AggregatedStats {
         let now = Local::now().naive_local();
+        // Align cutoff to the start of the oldest hour/day so the boundary bucket is never dropped
         let cutoff = match range {
-            0 => Some(now - Duration::hours(23)),
-            1 => Some(now - Duration::days(29)),
+            0 => {
+                let h = now - Duration::hours(23);
+                h.date().and_hms_opt(h.hour(), 0, 0)
+            }
+            1 => {
+                let d = now - Duration::days(29);
+                d.date().and_hms_opt(0, 0, 0)
+            }
             _ => None,
         };
 

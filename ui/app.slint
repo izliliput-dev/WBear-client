@@ -375,6 +375,7 @@ export component MainWindow inherits Window {
     callback change-domain-rule-dns(string, string);
     callback delete-domain-rule(string);
     callback clear-logs();
+    callback stats-tab-opened();
     callback stats-range-changed(int);
     callback reset-stats();
     callback save-settings();
@@ -435,7 +436,7 @@ export component MainWindow inherits Window {
                 NavPill { label: "Серверы"; active: active-tab == 1; clicked => { active-tab = 1; } }
                 NavPill { label: "Приложения"; active: active-tab == 2; clicked => { active-tab = 2; } }
                 NavPill { label: "Сайты и IP"; active: active-tab == 3; clicked => { active-tab = 3; } }
-                if root.enable-stats: NavPill { label: "Статистика"; active: active-tab == 4; clicked => { active-tab = 4; } }
+                if root.enable-stats: NavPill { label: "Статистика"; active: active-tab == 4; clicked => { active-tab = 4; root.stats-tab-opened(); } }
                 NavPill { label: "Логи"; active: active-tab == 5; clicked => { active-tab = 5; } }
                 NavPill { label: "Настройки"; active: active-tab == 6; clicked => { active-tab = 6; } }
 

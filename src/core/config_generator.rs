@@ -34,6 +34,12 @@ fn normalize_domain_value(rule_type: &DomainRuleType, value: &str) -> String {
     if let Some((host, _)) = clean.split_once('?') {
         clean = host.to_string();
     }
+    // Strip trailing :port (e.g. example.com:8443 -> example.com)
+    if let Some((host, port)) = clean.rsplit_once(':') {
+        if !host.is_empty() && !port.is_empty() && port.chars().all(|c| c.is_ascii_digit()) {
+            clean = host.to_string();
+        }
+    }
     if *rule_type == DomainRuleType::DomainSuffix {
         while clean.starts_with("*.") || clean.starts_with('.') {
             if let Some(s) = clean.strip_prefix("*.") {
@@ -54,6 +60,7 @@ pub fn generate_singbox_config(
     app_rules: &[AppRule],
     domain_rules: &[DomainRule],
     settings: &VpnSettings,
+    clash_api_secret: &str,
 ) -> Value {
     let use_tun = matches!(settings.mode, VpnMode::Tun | VpnMode::Both);
 
@@ -329,7 +336,8 @@ pub fn generate_singbox_config(
         },
         "experimental": {
             "clash_api": {
-                "external_controller": format!("127.0.0.1:{}", settings.clash_api_port)
+                "external_controller": format!("127.0.0.1:{}", settings.clash_api_port),
+                "secret": clash_api_secret
             }
         }
     })
