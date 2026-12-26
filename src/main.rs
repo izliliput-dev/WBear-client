@@ -9,18 +9,24 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 
 use crate::core::app_scanner::scan_applications;
-use crate::core::config_generator::generate_singbox_config;
-use crate::core::singbox_runner::{check_can_run_tun, measure_tcp_latency, SingboxRunner};
+use crate::core::linux_tun::check_can_run_tun;
 use crate::core::stats_store::{load_stats, save_stats, StatsStore};
 use crate::core::storage::{load_store, save_store};
 use crate::core::subscription::{fetch_subscription_text, is_http_url};
-use crate::core::system_proxy::{disable_system_proxy, enable_system_proxy};
+use crate::core::system_proxy::{disable_system_proxy, enable_system_proxy_split};
 use crate::core::tray::{spawn_tray, TrayController, TrayEvent, TraySnapshot};
 use crate::core::types::{
     format_bytes, format_speed, AppRule, AppStoreData, ConnectionStatus, DomainRule,
     DomainRuleType, RoutingPreset, RuleAction, Subscription, VpnMode,
 };
 use crate::core::uri_parser::parse_subscription_payload;
+use crate::core::xray_config::generate_xray_config;
+use crate::core::xray_embedded::{measure_profiles_http_latency, XrayEmbeddedRunner};
+use crate::core::xray_runner::{probe_http_proxy, resolve_server_ipv4};
+use crate::core::xray_updater::{
+    build_and_install_xray_core, check_latest_xray_release, is_newer_version,
+    read_current_core_version,
+};
 
 slint::include_modules!();
 
@@ -346,7 +352,7 @@ fn start_connection(
     ui_weak: slint::Weak<MainWindow>,
     state: Arc<Mutex<AppState>>,
     stats_store: Arc<Mutex<StatsStore>>,
-    runner: Arc<SingboxRunner>,
+    runner: Arc<XrayEmbeddedRunner>,
     tray: TrayController,
     window_visible: Arc<AtomicBool>,
     stats_enabled: Arc<AtomicBool>,
@@ -363,7 +369,9 @@ fn start_connection(
             let Some(id) = target_id else {
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = ui_err.upgrade() {
-                        ui.set_error_msg(SharedString::from("Сначала добавьте хотя бы один сервер или подписку."));
+                        ui.set_error_msg(SharedString::from(
+                            "Сначала добавьте хотя бы один сервер или подписку.",
+                        ));
                     }
                 });
                 return;
@@ -378,28 +386,50 @@ fn start_connection(
                 guard.store.settings.clone(),
             )
         };
+        crate::core::process_resolver::set_app_rules(&app_rules);
 
-        let use_tun = matches!(settings.mode, VpnMode::Tun | VpnMode::Both);
-        if use_tun && !check_can_run_tun() {
+        let enable_tun = matches!(settings.mode, VpnMode::Tun | VpnMode::Both);
+        let enable_proxy = matches!(settings.mode, VpnMode::SystemProxy | VpnMode::Both);
+        if enable_tun && !check_can_run_tun() {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = ui_err.upgrade() {
                     ui.set_status(3);
                     ui.set_error_msg(SharedString::from(
-                        "Для режима TUN нужен sudo или выдача CAP_NET_ADMIN бинарнику sing-box. Либо выберите режим Proxy.",
+                        "Для режима TUN/Both нужен sudo или setcap cap_net_admin=ep для wbear-vpn-xray-rs. Либо выберите Proxy.",
                     ));
                 }
             });
             return;
         }
 
-        let clash_api_secret = Uuid::new_v4().to_string();
-        let config = generate_singbox_config(
+        let resolved_ip = resolve_server_ipv4(&profile.server, profile.port).await;
+        if let Some(ref ip) = resolved_ip {
+            let ui_dns = ui_weak.clone();
+            let srv = profile.server.clone();
+            let ip_c = ip.clone();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_dns.upgrade() {
+                    let model = ui.get_logs();
+                    if let Some(vec_model) = model.as_any().downcast_ref::<VecModel<LogItem>>() {
+                        vec_model.push(LogItem {
+                            time: SharedString::from(Local::now().format("%H:%M:%S").to_string()),
+                            level: SharedString::from("info"),
+                            message: SharedString::from(format!("DNS: {srv} -> {ip_c}")),
+                        });
+                    }
+                }
+            });
+        }
+
+        let xray_cfg = generate_xray_config(
             &profile,
-            &app_rules,
             &domain_rules,
             &settings,
-            &clash_api_secret,
+            resolved_ip.as_deref(),
         );
+        let http_p = settings.mixed_port;
+        let socks_p = settings.mixed_port.saturating_add(1);
+        let listen_addr = settings.mixed_listen.clone();
 
         let ui_status = ui_weak.clone();
         let state_status = state.clone();
@@ -412,9 +442,10 @@ fn start_connection(
 
         let result = runner
             .start(
-                &config,
-                settings.clash_api_port,
-                clash_api_secret,
+                &xray_cfg,
+                enable_tun,
+                resolved_ip.clone(),
+                settings.mtu.clamp(1280, 1500) as u16,
                 stats_enabled,
                 window_visible,
                 move |status, err| {
@@ -429,7 +460,10 @@ fn start_connection(
                             ui.set_status(status_to_int(status));
                             if let Some(msg) = err {
                                 ui.set_error_msg(SharedString::from(msg));
-                            } else if matches!(status, ConnectionStatus::Connected | ConnectionStatus::Disconnected) {
+                            } else if matches!(
+                                status,
+                                ConnectionStatus::Connected | ConnectionStatus::Disconnected
+                            ) {
                                 ui.set_error_msg(SharedString::from(""));
                             }
                         }
@@ -441,7 +475,9 @@ fn start_connection(
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(ui) = u_clone.upgrade() {
                             let model = ui.get_logs();
-                            if let Some(vec_model) = model.as_any().downcast_ref::<VecModel<LogItem>>() {
+                            if let Some(vec_model) =
+                                model.as_any().downcast_ref::<VecModel<LogItem>>()
+                            {
                                 if vec_model.row_count() >= 300 {
                                     vec_model.remove(0);
                                 }
@@ -474,17 +510,25 @@ fn start_connection(
                                 save_stats(&st);
                             }
                         }
-                        // Only redraw Slint UI when window is visible; only re-aggregate charts when Statistics tab is open
                         if v_clone.load(Ordering::Relaxed) {
                             let _ = slint::invoke_from_event_loop(move || {
                                 if let Some(ui) = u_clone.upgrade() {
-                                    ui.set_down_speed(SharedString::from(format_speed(stats.down_speed)));
-                                    ui.set_up_speed(SharedString::from(format_speed(stats.up_speed)));
-                                    ui.set_down_total(SharedString::from(format_bytes(stats.down_total)));
-                                    ui.set_up_total(SharedString::from(format_bytes(stats.up_total)));
+                                    ui.set_down_speed(SharedString::from(format_speed(
+                                        stats.down_speed,
+                                    )));
+                                    ui.set_up_speed(SharedString::from(format_speed(
+                                        stats.up_speed,
+                                    )));
+                                    ui.set_down_total(SharedString::from(format_bytes(
+                                        stats.down_total,
+                                    )));
+                                    ui.set_up_total(SharedString::from(format_bytes(
+                                        stats.up_total,
+                                    )));
                                     ui.set_active_connections(stats.active_connections as i32);
                                     if ui.get_active_tab() == 4 {
-                                        let range = s_clone.try_lock().map(|g| g.stats_range).unwrap_or(0);
+                                        let range =
+                                            s_clone.try_lock().map(|g| g.stats_range).unwrap_or(0);
                                         if let Ok(st) = st_clone.try_lock() {
                                             push_aggregated_stats(&ui, &st, range);
                                         }
@@ -499,8 +543,68 @@ fn start_connection(
 
         match result {
             Ok(()) => {
-                if matches!(settings.mode, VpnMode::SystemProxy | VpnMode::Both) {
-                    enable_system_proxy(&settings.mixed_listen, settings.mixed_port, settings.route_local_traffic);
+                if enable_proxy {
+                    enable_system_proxy_split(
+                        &listen_addr,
+                        http_p,
+                        socks_p,
+                        settings.route_local_traffic,
+                    );
+                    let u_probe = ui_weak.clone();
+                    let s_probe = state.clone();
+                    let l_probe = listen_addr.clone();
+                    let probe_res =
+                        tokio::task::spawn_blocking(move || probe_http_proxy(&l_probe, http_p))
+                            .await
+                            .unwrap_or_else(|e| Err(format!("probe task error: {e}")));
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u_probe.upgrade() {
+                            let model = ui.get_logs();
+                            match probe_res {
+                                Ok((ext_ip, rtt_ms)) => {
+                                    if let Ok(mut guard) = s_probe.try_lock() {
+                                        guard.status = ConnectionStatus::Connected;
+                                    }
+                                    ui.set_status(status_to_int(ConnectionStatus::Connected));
+                                    ui.set_error_msg(SharedString::from(""));
+                                    if let Some(vec_model) =
+                                        model.as_any().downcast_ref::<VecModel<LogItem>>()
+                                    {
+                                        vec_model.push(LogItem {
+                                            time: SharedString::from(
+                                                Local::now().format("%H:%M:%S").to_string(),
+                                            ),
+                                            level: SharedString::from("info"),
+                                            message: SharedString::from(format!(
+                                                "Туннель ОК: внешний IP {ext_ip} ({rtt_ms} ms)"
+                                            )),
+                                        });
+                                    }
+                                }
+                                Err(err) => {
+                                    if let Ok(mut guard) = s_probe.try_lock() {
+                                        guard.status = ConnectionStatus::Error;
+                                    }
+                                    let msg = format!(
+                                        "xray-core-rs запущен, но прокси :{http_p} не отвечает: {err}"
+                                    );
+                                    ui.set_status(status_to_int(ConnectionStatus::Error));
+                                    ui.set_error_msg(SharedString::from(msg.clone()));
+                                    if let Some(vec_model) =
+                                        model.as_any().downcast_ref::<VecModel<LogItem>>()
+                                    {
+                                        vec_model.push(LogItem {
+                                            time: SharedString::from(
+                                                Local::now().format("%H:%M:%S").to_string(),
+                                            ),
+                                            level: SharedString::from("error"),
+                                            message: SharedString::from(msg),
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    });
                 } else {
                     disable_system_proxy();
                 }
@@ -551,7 +655,7 @@ fn main() -> Result<(), slint::PlatformError> {
         status: ConnectionStatus::Disconnected,
         scanned_apps: Vec::new(),
     }));
-    let runner = Arc::new(SingboxRunner::new());
+    let runner = Arc::new(XrayEmbeddedRunner::new());
 
     let ui = MainWindow::new()?;
     ui.set_logs(ModelRc::new(VecModel::from(Vec::<LogItem>::new())));
@@ -1131,7 +1235,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Ping all servers concurrently
+    // Ping all servers concurrently via real HTTPS probe (cp.cloudflare.com/generate_204)
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
@@ -1146,33 +1250,13 @@ fn main() -> Result<(), slint::PlatformError> {
             let s = state.clone();
             let u = ui_weak.clone();
             h.spawn(async move {
-                let targets: Vec<(String, String, u16)> = {
+                let profiles = {
                     let guard = s.lock().await;
-                    guard
-                        .store
-                        .profiles
-                        .iter()
-                        .map(|p| (p.id.clone(), p.server.clone(), p.port))
-                        .collect()
+                    guard.store.profiles.clone()
                 };
-                let total = targets.len();
-                let mut tasks = Vec::new();
-                for (id, host, port) in targets {
-                    tasks.push(tokio::spawn(async move {
-                        let ms = measure_tcp_latency(&host, port).await;
-                        (id, ms)
-                    }));
-                }
-                let mut results = Vec::new();
-                let mut ok_count = 0usize;
-                for t in tasks {
-                    if let Ok(r) = t.await {
-                        if r.1.is_some() {
-                            ok_count += 1;
-                        }
-                        results.push(r);
-                    }
-                }
+                let total = profiles.len();
+                let results = measure_profiles_http_latency(profiles).await;
+                let ok_count = results.iter().filter(|(_, ms)| ms.is_some()).count();
                 let mut guard = s.lock().await;
                 for (id, ms) in results {
                     if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == id) {
@@ -1187,7 +1271,7 @@ fn main() -> Result<(), slint::PlatformError> {
                         ui.set_is_pinging(false);
                         ui.set_feedback_is_error(ok_count == 0);
                         ui.set_feedback_msg(SharedString::from(format!(
-                            "Пинг проверен: {ok_count}/{total} доступно"
+                            "HTTP-пинг проверен: {ok_count}/{total} доступно"
                         )));
                         sync_ui_from_store(&ui, &snapshot);
                     }
@@ -1196,7 +1280,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Ping a single server by id
+    // Ping a single server by id (real HTTPS probe with TCP fallback)
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
@@ -1219,13 +1303,15 @@ fn main() -> Result<(), slint::PlatformError> {
                         .profiles
                         .iter()
                         .find(|p| p.id == id_str)
-                        .map(|p| (p.id.clone(), p.server.clone(), p.port))
+                        .cloned()
                 };
-                if let Some((pid, host, port)) = target {
-                    let ms = measure_tcp_latency(&host, port).await;
+                if let Some(profile) = target {
+                    let results = measure_profiles_http_latency(vec![profile]).await;
                     let mut guard = s.lock().await;
-                    if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
-                        p.latency_ms = Some(ms);
+                    for (pid, ms) in results {
+                        if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
+                            p.latency_ms = Some(ms);
+                        }
                     }
                     save_store(&guard.store);
                     let snapshot = guard.clone_for_ui();
@@ -1247,7 +1333,7 @@ fn main() -> Result<(), slint::PlatformError> {
         });
     }
 
-    // Ping the currently selected active server (Dashboard)
+    // Ping the currently selected active server (Dashboard) via real HTTPS probe
     {
         let ui_weak = ui.as_weak();
         let state = state.clone();
@@ -1270,19 +1356,16 @@ fn main() -> Result<(), slint::PlatformError> {
                         .clone()
                         .or_else(|| guard.store.profiles.first().map(|p| p.id.clone()));
                     target_id.and_then(|id| {
-                        guard
-                            .store
-                            .profiles
-                            .iter()
-                            .find(|p| p.id == id)
-                            .map(|p| (p.id.clone(), p.server.clone(), p.port))
+                        guard.store.profiles.iter().find(|p| p.id == id).cloned()
                     })
                 };
-                if let Some((pid, host, port)) = target {
-                    let ms = measure_tcp_latency(&host, port).await;
+                if let Some(profile) = target {
+                    let results = measure_profiles_http_latency(vec![profile]).await;
                     let mut guard = s.lock().await;
-                    if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
-                        p.latency_ms = Some(ms);
+                    for (pid, ms) in results {
+                        if let Some(p) = guard.store.profiles.iter_mut().find(|p| p.id == pid) {
+                            p.latency_ms = Some(ms);
+                        }
                     }
                     save_store(&guard.store);
                     let snapshot = guard.clone_for_ui();
@@ -1309,7 +1392,7 @@ fn reconnect_if_connected(
     ui_weak: &slint::Weak<MainWindow>,
     state: &Arc<Mutex<AppState>>,
     stats_store: &Arc<Mutex<StatsStore>>,
-    runner: &Arc<SingboxRunner>,
+    runner: &Arc<XrayEmbeddedRunner>,
     tray: &TrayController,
     window_visible: &Arc<AtomicBool>,
     stats_enabled: &Arc<AtomicBool>,
@@ -1951,6 +2034,157 @@ fn reconnect_if_connected(
         });
     }
 
+    let current_core_ver = read_current_core_version();
+    ui.set_core_current_version(SharedString::from(current_core_ver.clone()));
+
+    let check_core_fn = |rt: &tokio::runtime::Handle, ui_weak: slint::Weak<MainWindow>| {
+        let u_start = ui_weak.clone();
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = u_start.upgrade() {
+                ui.set_core_update_status(SharedString::from("Проверка версии на GitHub..."));
+            }
+        });
+        rt.spawn(async move {
+            let cur = read_current_core_version();
+            let res = tokio::task::spawn_blocking(check_latest_xray_release)
+                .await
+                .unwrap_or_else(|e| Err(format!("task error: {e}")));
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = ui_weak.upgrade() {
+                    ui.set_core_current_version(SharedString::from(cur.clone()));
+                    match res {
+                        Ok(info) => {
+                            let newer = is_newer_version(&cur, &info.tag);
+                            ui.set_core_latest_version(SharedString::from(info.tag.clone()));
+                            ui.set_core_update_available(newer);
+                            if newer {
+                                let msg = format!(
+                                    "Доступно обновление: {cur} → {} ({})",
+                                    info.tag, info.published_date
+                                );
+                                ui.set_core_update_status(SharedString::from(msg.clone()));
+                                let model = ui.get_logs();
+                                if let Some(vec_model) =
+                                    model.as_any().downcast_ref::<VecModel<LogItem>>()
+                                {
+                                    vec_model.push(LogItem {
+                                        time: SharedString::from(
+                                            Local::now().format("%H:%M:%S").to_string(),
+                                        ),
+                                        level: SharedString::from("warn"),
+                                        message: SharedString::from(format!(
+                                            "{msg} — Настройки → Обновить ядро"
+                                        )),
+                                    });
+                                }
+                            } else {
+                                ui.set_core_update_status(SharedString::from(format!(
+                                    "Установлена актуальная версия ({}).",
+                                    info.tag
+                                )));
+                            }
+                        }
+                        Err(e) => {
+                            ui.set_core_update_available(false);
+                            ui.set_core_update_status(SharedString::from(format!(
+                                "Не удалось проверить GitHub: {e}"
+                            )));
+                        }
+                    }
+                }
+            });
+        });
+    };
+
+    // Check xray-rust version on GitHub at startup
+    check_core_fn(&handle, ui.as_weak());
+
+    {
+        let ui_weak = ui.as_weak();
+        let h = handle.clone();
+        ui.on_check_core_update(move || {
+            check_core_fn(&h, ui_weak.clone());
+        });
+    }
+
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_update_core(move || {
+            let target_tag = {
+                if let Some(ui) = ui_weak.upgrade() {
+                    if ui.get_core_updating() {
+                        return;
+                    }
+                    ui.set_core_updating(true);
+                    ui.set_core_update_status(SharedString::from("Подготовка обновления..."));
+                    let latest = ui.get_core_latest_version().trim().to_string();
+                    if latest.is_empty() {
+                        None
+                    } else {
+                        Some(latest)
+                    }
+                } else {
+                    return;
+                }
+            };
+            let u = ui_weak.clone();
+            std::thread::Builder::new()
+                .name("wbear-core-updater".to_string())
+                .spawn(move || {
+                    let tag = match target_tag {
+                        Some(t) => t,
+                        None => match check_latest_xray_release() {
+                            Ok(info) => {
+                                let u_t = u.clone();
+                                let tag_c = info.tag.clone();
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = u_t.upgrade() {
+                                        ui.set_core_latest_version(SharedString::from(tag_c));
+                                    }
+                                });
+                                info.tag
+                            }
+                            Err(e) => {
+                                let _ = slint::invoke_from_event_loop(move || {
+                                    if let Some(ui) = u.upgrade() {
+                                        ui.set_core_updating(false);
+                                        ui.set_core_update_status(SharedString::from(e));
+                                    }
+                                });
+                                return;
+                            }
+                        },
+                    };
+
+                    let u_prog = u.clone();
+                    let res = build_and_install_xray_core(&tag, move |msg| {
+                        let u_p = u_prog.clone();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(ui) = u_p.upgrade() {
+                                ui.set_core_update_status(SharedString::from(msg));
+                            }
+                        });
+                    });
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = u.upgrade() {
+                            ui.set_core_updating(false);
+                            match res {
+                                Ok(done_msg) => {
+                                    ui.set_core_current_version(SharedString::from(tag));
+                                    ui.set_core_update_available(false);
+                                    ui.set_core_update_status(SharedString::from(done_msg));
+                                }
+                                Err(err_msg) => {
+                                    ui.set_core_update_status(SharedString::from(err_msg));
+                                }
+                            }
+                        }
+                    });
+                })
+                .ok();
+        });
+    }
+
     if auto_connect {
         start_connection(&handle, ui.as_weak(), state.clone(), stats_store.clone(), runner.clone(), tray.clone(), window_visible.clone(), stats_enabled.clone());
     }
@@ -1959,6 +2193,7 @@ fn reconnect_if_connected(
     ui.show()?;
     let res = slint::run_event_loop_until_quit();
     disable_system_proxy();
+    crate::core::linux_tun::cleanup_stale_rules();
     {
         let st = stats_store.blocking_lock();
         save_stats(&st);

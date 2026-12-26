@@ -335,6 +335,11 @@ export component MainWindow inherits Window {
     in-out property <bool> auto-connect: false;
     in-out property <bool> send-hwid: true;
     in-out property <int> theme-preset: 0;
+    in-out property <string> core-current-version: "v0.12.0";
+    in-out property <string> core-latest-version: "";
+    in-out property <string> core-update-status: "Проверка...";
+    in-out property <bool> core-update-available: false;
+    in-out property <bool> core-updating: false;
 
     // Form inputs
     in-out property <string> uri-input: "";
@@ -383,6 +388,8 @@ export component MainWindow inherits Window {
     callback clear-logs();
     callback stats-tab-opened();
     callback stats-range-changed(int);
+    callback check-core-update();
+    callback update-core();
     callback reset-stats();
     callback save-settings();
     callback theme-preset-changed(int);
@@ -431,7 +438,7 @@ export component MainWindow inherits Window {
                             color: Theme.on-surface;
                         }
                         Text {
-                            text: "sing-box · Rust";
+                            text: "xray-rust · Rust";
                             font-size: 10px;
                             color: Theme.on-surface-variant;
                         }
@@ -1757,7 +1764,7 @@ export component MainWindow inherits Window {
                 HorizontalLayout {
                     VerticalLayout {
                         spacing: 2px;
-                        Text { text: "Логи ядра sing-box"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
+                        Text { text: "Логи ядра xray-rust"; font-size: 22px; font-weight: 600; color: Theme.on-surface; }
                         Text { text: "События маршрутизации и подключения в реальном времени"; font-size: 12px; color: Theme.on-surface-variant; }
                     }
                     Rectangle { horizontal-stretch: 1; }
@@ -1848,6 +1855,49 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // Core Update Card (aimalygin/xray-rust)
+                    Rectangle {
+                        border-radius: 24px;
+                        background: Theme.surface-container;
+                        VerticalLayout {
+                            padding: 20px;
+                            spacing: 12px;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text { text: "Ядро xray-rust"; font-size: 14px; font-weight: 600; color: Theme.on-surface; }
+                                    Text {
+                                        text: root.core-latest-version != ""
+                                            ? "Установлено: " + root.core-current-version + "  ·  На GitHub: " + root.core-latest-version
+                                            : "Установлено: " + root.core-current-version;
+                                        font-size: 12px;
+                                        color: Theme.on-surface-variant;
+                                    }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                M3Button {
+                                    label: "Проверить";
+                                    primary-style: false;
+                                    enabled-btn: !root.core-updating;
+                                    clicked => { root.check-core-update(); }
+                                }
+                                M3Button {
+                                    label: root.core-updating ? "Обновление..." : (root.core-update-available ? "Обновить ядро" : "Пересобрать");
+                                    primary-style: root.core-update-available;
+                                    enabled-btn: !root.core-updating;
+                                    clicked => { root.update-core(); }
+                                }
+                            }
+                            if root.core-update-status != "": Text {
+                                text: root.core-update-status;
+                                font-size: 11px;
+                                wrap: word-wrap;
+                                color: root.core-update-available ? Theme.primary : Theme.on-surface-variant;
+                            }
+                        }
+                    }
+
                     // Network & Behavior Card
                     Rectangle {
                         border-radius: 24px;
@@ -1925,7 +1975,7 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 VerticalLayout {
                                     Text { text: "Локальный трафик (LAN) через ядро"; font-size: 13px; font-weight: 500; color: Theme.on-surface; }
-                                    Text { text: "Направлять 192.168.x.x / 10.x.x.x через sing-box для правил и статистики"; font-size: 11px; color: Theme.on-surface-variant; }
+                                    Text { text: "Направлять 192.168.x.x / 10.x.x.x через xray-rust для правил и статистики"; font-size: 11px; color: Theme.on-surface-variant; }
                                 }
                                 Rectangle { horizontal-stretch: 1; }
                                 M3Switch { checked: root.route-local-traffic; toggled(v) => { root.route-local-traffic = v; root.save-settings(); } }

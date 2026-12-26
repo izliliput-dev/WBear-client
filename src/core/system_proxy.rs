@@ -1,7 +1,12 @@
 use std::process::Command;
 
 pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
-    let p = port.to_string();
+    enable_system_proxy_split(listen, port, port, route_local);
+}
+
+pub fn enable_system_proxy_split(listen: &str, http_port: u16, socks_port: u16, route_local: bool) {
+    let hp = http_port.to_string();
+    let sp = socks_port.to_string();
     let host = match listen.trim() {
         "" | "0.0.0.0" | "::" => "127.0.0.1",
         other => other,
@@ -10,7 +15,7 @@ pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
     #[cfg(target_os = "linux")]
     {
         let ignore = if route_local {
-            // Only bypass loopback so LAN (192.168.x.x / 10.x.x.x / 172.16.x.x) passes through sing-box
+            // Only bypass loopback so LAN (192.168.x.x / 10.x.x.x / 172.16.x.x) passes through proxy
             "['localhost', '127.0.0.0/8', '::1']"
         } else {
             "['localhost', '127.0.0.0/8', '::1', '10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16']"
@@ -22,13 +27,13 @@ pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
             .unwrap_or(false);
 
         if gsettings_ok {
-            for proto in ["http", "https", "socks"] {
+            for (proto, port_str) in [("http", hp.as_str()), ("https", hp.as_str()), ("socks", sp.as_str())] {
                 let schema = format!("org.gnome.system.proxy.{proto}");
                 let _ = Command::new("gsettings")
                     .args(["set", &schema, "host", host])
                     .status();
                 let _ = Command::new("gsettings")
-                    .args(["set", &schema, "port", &p])
+                    .args(["set", &schema, "port", port_str])
                     .status();
             }
             let _ = Command::new("gsettings")
@@ -46,13 +51,13 @@ pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
                 .unwrap_or(false);
             if ok {
                 let _ = Command::new(bin)
-                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", &format!("http://{host}:{p}")])
+                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpProxy", &format!("http://{host}:{hp}")])
                     .status();
                 let _ = Command::new(bin)
-                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", &format!("http://{host}:{p}")])
+                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "httpsProxy", &format!("http://{host}:{hp}")])
                     .status();
                 let _ = Command::new(bin)
-                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "socksProxy", &format!("socks://{host}:{p}")])
+                    .args(["--file", "kioslaverc", "--group", "Proxy Settings", "--key", "socksProxy", &format!("socks://{host}:{sp}")])
                     .status();
                 let _ = Command::new("dbus-send")
                     .args(["--type=signal", "/KIO/Scheduler", "org.kde.KIO.Scheduler.reparseSlaveConfiguration", "string:"])
@@ -74,7 +79,7 @@ pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
             .args(["add", reg_path, "/v", "ProxyEnable", "/t", "REG_DWORD", "/d", "1", "/f"])
             .status();
         let _ = Command::new("reg.exe")
-            .args(["add", reg_path, "/v", "ProxyServer", "/t", "REG_SZ", "/d", &format!("{host}:{p}"), "/f"])
+            .args(["add", reg_path, "/v", "ProxyServer", "/t", "REG_SZ", "/d", &format!("{host}:{hp}"), "/f"])
             .status();
         let _ = Command::new("reg.exe")
             .args(["add", reg_path, "/v", "ProxyOverride", "/t", "REG_SZ", "/d", bypass, "/f"])
@@ -85,13 +90,13 @@ pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
     {
         for service in ["Wi-Fi", "Ethernet"] {
             let _ = Command::new("networksetup")
-                .args(["-setwebproxy", service, host, &p])
+                .args(["-setwebproxy", service, host, &hp])
                 .status();
             let _ = Command::new("networksetup")
-                .args(["-setsecurewebproxy", service, host, &p])
+                .args(["-setsecurewebproxy", service, host, &hp])
                 .status();
             let _ = Command::new("networksetup")
-                .args(["-setsocksfirewallproxy", service, host, &p])
+                .args(["-setsocksfirewallproxy", service, host, &sp])
                 .status();
         }
     }
