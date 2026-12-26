@@ -1,24 +1,71 @@
-# WBear. VPN — Pure `xray-rust` Experiment
+# WBear. VPN
 
-Экспериментальная версия клиента **полностью без `sing-box` и Go**.
-Использует **только** Rust-стек: Slint Material You UI + **`xray-rust` v0.12.0** (`resources/bin/xray-rust`, `25 MB`).
+Кроссплатформенный VPN-клиент **100% на Rust** — Material You UI на [Slint](https://slint.dev) + встроенное ядро [`xray-core-rs`](https://github.com/aimalygin/xray-rust) (`xray-ffi`), **без `sing-box` и Go**.
 
-## Что работает сейчас
-- Протоколы: **VLESS** (REALITY, TLS, TCP, gRPC, WS, HTTPUpgrade, uTLS), **VMess**, **Trojan**, **Shadowsocks**
-- Импорт подписок, URI и из буфера обмена (с поддержкой HWID)
-- Режим **System Proxy**: раздельные локальные порты `HTTP` (`mixed_port`) и `SOCKS5` (`mixed_port + 1`)
-- DoH DNS (`1.1.1.1` / `77.88.8.8`), правила по доменам/IP, пресеты `BypassRu` / `Global` / `OnlyRules`
-- Проверка TCP-пинга (активный сервер, одиночный, все сразу) с цветовой индикацией
-- Системный трей (`ksni` на Linux, `tray-icon` на Windows) и вкладка логов
+## Возможности
+- **Единый процесс (`~112 MiB` RAM, `41 MB` на диске):** UI + VPN-ядро + `smoltcp` TUN в одном процессе.
+- **Протоколы:** VLESS (REALITY, TLS, TCP, gRPC, WS, HTTPUpgrade, uTLS), VMess AEAD, Trojan, Shadowsocks 2022/AEAD, Hysteria 2, WireGuard.
+- **Режимы работы:** `TUN` (`wbear0` + `SO_MARK` + policy routing), `Proxy` (`HTTP :10808`, `SOCKS5 :10809`), `Оба`.
+- **Маршрутизация:** домены/суффиксы/ключевые слова/IP CIDR, `sniffing` (`http`/`tls`/`quic`, `routeOnly: true`), пресеты `BypassRu` / `Global` / `OnlyRules`, **кроссплатформенные правила по `process_name`** (`Proxy` / `Direct` / `Block` через наш автопатч `xray-core-rs`).
+- **Реальный HTTPS-пинг:** параллельная проверка всех серверов через `xray_core_probe_outbound_url` (`https://cp.cloudflare.com/generate_204`, `4000 ms`) с автоматическим fallback на TCP-пинг.
+- **Живая статистика:** `VPN` vs `Direct`, почасовой/дневной график, Топ-10 сайтов и IP прямо из in-process `xray-ffi` (без Clash API).
+- **Автообновление ядра:** проверка новых релизов `aimalygin/xray-rust` при запуске, пересборка из тега в настройках с автоматическим применением `scripts/patch_xray_rust.py`.
+- **Системный трей:** `ksni` (Linux) / `tray-icon` (Windows), 6 Material You цветовых тем (включая AMOLED).
 
-## Ограничения текущего `xray-rust` CLI (`xray-cli`)
-- **TUN (`auto_route`, `strict_route`)**: `xray-cli` принимает только уже созданный хостом TUN fd / пакетный интерфейс. Для нативного TUN нужно встроить `xray-core-rs` + создание интерфейса и маршрутов ОС (`ip route` / `nftables` на Linux, Wintun на Windows).
-- **Per-app (`process_name`) маршрутизация**: отсутствует в JSON-схеме `xray-cli`.
-- **Статистика трафика**: `xray-cli` не поднимает Clash/gRPC stats API (живые счётчики доступны только через библиотечный API `xray-core-rs` / C ABI `xray-ffi`).
-
-## Сборка и запуск
-```bash
-cd "/home/tima/Документы/linux VPN/wbear-vpn-xray-rs"
-cargo build --release --offline
-./target/release/wbear-vpn-xray-rs
+## Структура репозитория
+```text
+.
+├── .github/workflows/release.yml   # Автосборка релизов Linux (.deb, .tar.gz) и Windows (.exe, .zip)
+├── packaging/
+│   ├── linux/install.sh            # Установщик Linux (/opt/wbear-vpn, /usr/local/lib, setcap =eip)
+│   └── windows/
+│       ├── installer.nsi           # NSIS-установщик Windows
+│       └── install.ps1             # PowerShell-установщик для portable .zip
+├── resources/bin/
+│   └── libxray_ffi.so              # Пропатченное ядро xray-ffi для Linux x86_64 (24 MB)
+├── scripts/
+│   └── patch_xray_rust.py          # Идемпотентный автопатчер (process_name + per-connection bytes)
+├── src/
+│   ├── main.rs                     # Точка входа, Slint UI-привязки, трей, автообновление
+│   └── core/
+│       ├── xray_embedded.rs        # FFI-обёртка над xray-core-rs, live accounting, HTTPS-пинг
+│       ├── xray_config.rs          # Генератор строгого Xray-core JSON (inbounds, sniffing, gRPC authority)
+│       ├── xray_updater.rs         # Проверка релизов и автосборка/патч ядра с GitHub
+│       ├── linux_tun.rs            # Linux TUN (wbear0), rp_filter=0, policy routing, ambient CAP_NET_ADMIN
+│       ├── process_resolver.rs     # Резолв имени процесса (Linux /proc, Windows iphlpapi)
+│       ├── system_proxy.rs         # Системный прокси (GNOME/KDE/Windows/macOS)
+│       ├── tray.rs                 # Системный трей
+│       ├── stats_store.rs          # Персистентная история трафика (атомарная запись, prune)
+│       ├── storage.rs              # Приватное атомарное хранилище (0o700 / 0o600)
+│       ├── uri_parser.rs           # Парсер VLESS/VMess/Trojan/SS/sub-конфигов
+│       ├── subscription.rs         # Загрузка подписок (лимит 5 MB, HWID только по HTTPS)
+│       ├── app_scanner.rs          # Поиск запущенных и установленных приложений
+│       └── hwid.rs, types.rs
+└── ui/app.slint                    # Material You UI (Slint)
 ```
+
+## Сборка и запуск (Linux)
+```bash
+# 1. При необходимости пересобрать пропатченное ядро xray-ffi:
+git clone --depth 1 --branch v0.12.0 https://github.com/aimalygin/xray-rust.git /tmp/xray-rust
+python3 scripts/patch_xray_rust.py /tmp/xray-rust
+cargo build --release --locked -p xray-ffi --manifest-path /tmp/xray-rust/Cargo.toml
+cp /tmp/xray-rust/target/release/libxray_ffi.so resources/bin/libxray_ffi.so
+
+# 2. Собрать клиент:
+cargo build --release --offline
+
+# 3. Установить системную .so и выдать права для TUN/Оба без sudo:
+sudo cp resources/bin/libxray_ffi.so /usr/local/lib/libxray_ffi.so
+echo "/usr/local/lib" | sudo tee /etc/ld.so.conf.d/wbear-xray.conf
+sudo ldconfig
+sudo setcap 'cap_net_bind_service,cap_net_admin=eip' target/release/wbear-vpn-rs
+
+# 4. Запустить:
+./target/release/wbear-vpn-rs
+```
+
+## Ветки Git
+- `main` — актуальная 100% Rust версия на встроенном **`xray-core-rs`**.
+- `backup/sing-box` — архивная копия предыдущей версии на `sing-box`.
+- `feat/windows` — старая ветка адаптации под Windows (до перехода на `xray-core-rs`; рекомендуется пересоздать от `main` после CI-сборки Windows).

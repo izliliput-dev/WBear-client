@@ -1,4 +1,9 @@
 target/
-resources/bin/sing-box.exe
+resources/bin/*.dll
+resources/bin/*.lib
+resources/bin/*.dylib
+resources/bin/*.tmp
+resources/bin/xray-rust
+resources/bin/xray-rust.exe
 *.log
 .DS_Store

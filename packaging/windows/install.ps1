@@ -5,6 +5,7 @@
 $ErrorActionPreference = "Stop"
 $AppName = "WBear VPN"
 $ExeName = "wbear-vpn-rs.exe"
+$DllName = "xray_ffi.dll"
 $InstallDir = Join-Path $env:LOCALAPPDATA "Programs\WBear VPN"
 $StartMenuDir = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$AppName"
 $DesktopLink = Join-Path ([Environment]::GetFolderPath("Desktop")) "$AppName.lnk"
@@ -20,18 +21,24 @@ if ($Uninstall) {
 
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $SrcExe = Join-Path $ScriptDir $ExeName
-$SrcSingbox = Join-Path $ScriptDir "resources\bin\sing-box.exe"
+$SrcDll = Join-Path $ScriptDir "resources\bin\$DllName"
+$SrcPatch = Join-Path $ScriptDir "scripts\patch_xray_rust.py"
 
 if (-not (Test-Path $SrcExe)) {
     throw "Не найден $SrcExe. Распакуйте архив релиза и запустите скрипт из его папки."
 }
-if (-not (Test-Path $SrcSingbox)) {
-    throw "Не найден $SrcSingbox."
+if (-not (Test-Path $SrcDll)) {
+    throw "Не найден $SrcDll."
 }
 
 New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "resources\bin") | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $InstallDir "scripts") | Out-Null
 Copy-Item -Force $SrcExe (Join-Path $InstallDir $ExeName)
-Copy-Item -Force $SrcSingbox (Join-Path $InstallDir "resources\bin\sing-box.exe")
+Copy-Item -Force $SrcDll (Join-Path $InstallDir $DllName)
+Copy-Item -Force $SrcDll (Join-Path $InstallDir "resources\bin\$DllName")
+if (Test-Path $SrcPatch) {
+    Copy-Item -Force $SrcPatch (Join-Path $InstallDir "scripts\patch_xray_rust.py")
+}
 
 New-Item -ItemType Directory -Force -Path $StartMenuDir | Out-Null
 $WshShell = New-Object -ComObject WScript.Shell

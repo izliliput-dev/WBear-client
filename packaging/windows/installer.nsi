@@ -42,9 +42,13 @@ Section "WBear VPN" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
   File "${DIST_DIR}\${APP_EXE}"
+  File "${DIST_DIR}\xray_ffi.dll"
 
   SetOutPath "$INSTDIR\resources\bin"
-  File "${DIST_DIR}\resources\bin\sing-box.exe"
+  File "${DIST_DIR}\resources\bin\xray_ffi.dll"
+
+  SetOutPath "$INSTDIR\scripts"
+  File "${DIST_DIR}\scripts\patch_xray_rust.py"
 
   SetOutPath "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -71,7 +75,10 @@ Section "Uninstall"
   Delete "$DESKTOP\${APP_NAME}.lnk"
 
   Delete "$INSTDIR\${APP_EXE}"
-  Delete "$INSTDIR\resources\bin\sing-box.exe"
+  Delete "$INSTDIR\xray_ffi.dll"
+  Delete "$INSTDIR\resources\bin\xray_ffi.dll"
+  Delete "$INSTDIR\scripts\patch_xray_rust.py"
+  RMDir "$INSTDIR\scripts"
   RMDir "$INSTDIR\resources\bin"
   RMDir "$INSTDIR\resources"
   Delete "$INSTDIR\Uninstall.exe"

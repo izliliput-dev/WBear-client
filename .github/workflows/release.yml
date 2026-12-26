@@ -7,15 +7,15 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Release tag (e.g. v1.1.0)"
         required: true
-        default: "v1.0.0"
+        default: "v1.1.0"
 
 permissions:
   contents: write
 
 env:
-  SINGBOX_VERSION: "1.11.4"
+  XRAY_RUST_TAG: "v0.12.0"
 
 jobs:
   build-linux:
@@ -30,6 +30,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             pkg-config \
+            cmake \
             libxkbcommon-dev \
             libwayland-dev \
             libdbus-1-dev \
@@ -40,13 +41,22 @@ jobs:
             libxcb-render0-dev \
             libxcb-shape0-dev \
             libxcb-xfixes0-dev \
-            dpkg-dev
+            dpkg-dev \
+            python3
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
 
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
+
+      - name: Build patched libxray_ffi.so
+        run: |
+          git clone --depth 1 --branch "${XRAY_RUST_TAG}" https://github.com/aimalygin/xray-rust.git /tmp/xray-rust
+          python3 scripts/patch_xray_rust.py /tmp/xray-rust
+          cargo build --release --locked -p xray-ffi --manifest-path /tmp/xray-rust/Cargo.toml
+          mkdir -p resources/bin
+          cp /tmp/xray-rust/target/release/libxray_ffi.so resources/bin/libxray_ffi.so
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -58,31 +68,38 @@ jobs:
             TAG="${{ github.event.inputs.tag }}"
           fi
           VERSION="${TAG#v}"
-          mkdir -p out dist-linux/resources/bin
+          mkdir -p out dist-linux/resources/bin dist-linux/scripts
 
           cp target/release/wbear-vpn-rs dist-linux/wbear-vpn-rs
-          cp resources/bin/sing-box dist-linux/resources/bin/sing-box
+          cp resources/bin/libxray_ffi.so dist-linux/resources/bin/libxray_ffi.so
+          cp scripts/patch_xray_rust.py dist-linux/scripts/patch_xray_rust.py
           cp packaging/linux/install.sh dist-linux/install.sh
           cp README.md dist-linux/README.md
-          chmod +x dist-linux/wbear-vpn-rs dist-linux/resources/bin/sing-box dist-linux/install.sh
+          chmod +x dist-linux/wbear-vpn-rs dist-linux/resources/bin/libxray_ffi.so dist-linux/scripts/patch_xray_rust.py dist-linux/install.sh
 
           tar -C dist-linux -czf "out/wbear-vpn-${TAG}-linux-x86_64.tar.gz" .
 
           DEB_ROOT="deb-pkg"
           mkdir -p "${DEB_ROOT}/DEBIAN" \
                    "${DEB_ROOT}/opt/wbear-vpn/resources/bin" \
+                   "${DEB_ROOT}/opt/wbear-vpn/scripts" \
+                   "${DEB_ROOT}/usr/local/lib" \
+                   "${DEB_ROOT}/etc/ld.so.conf.d" \
                    "${DEB_ROOT}/usr/local/bin" \
                    "${DEB_ROOT}/usr/share/applications"
 
           cp target/release/wbear-vpn-rs "${DEB_ROOT}/opt/wbear-vpn/wbear-vpn-rs"
-          cp resources/bin/sing-box "${DEB_ROOT}/opt/wbear-vpn/resources/bin/sing-box"
-          chmod 755 "${DEB_ROOT}/opt/wbear-vpn/wbear-vpn-rs" "${DEB_ROOT}/opt/wbear-vpn/resources/bin/sing-box"
+          cp resources/bin/libxray_ffi.so "${DEB_ROOT}/opt/wbear-vpn/resources/bin/libxray_ffi.so"
+          cp resources/bin/libxray_ffi.so "${DEB_ROOT}/usr/local/lib/libxray_ffi.so"
+          cp scripts/patch_xray_rust.py "${DEB_ROOT}/opt/wbear-vpn/scripts/patch_xray_rust.py"
+          echo "/usr/local/lib" > "${DEB_ROOT}/etc/ld.so.conf.d/wbear-xray.conf"
+          chmod 755 "${DEB_ROOT}/opt/wbear-vpn/wbear-vpn-rs" "${DEB_ROOT}/opt/wbear-vpn/resources/bin/libxray_ffi.so" "${DEB_ROOT}/usr/local/lib/libxray_ffi.so" "${DEB_ROOT}/opt/wbear-vpn/scripts/patch_xray_rust.py"
           ln -s /opt/wbear-vpn/wbear-vpn-rs "${DEB_ROOT}/usr/local/bin/wbear-vpn-rs"
 
           cat > "${DEB_ROOT}/usr/share/applications/wbear-vpn.desktop" <<EOF
           [Desktop Entry]
           Name=WBear. VPN
-          Comment=VPN client (Rust + Slint + sing-box)
+          Comment=100% Rust VPN client (Slint + embedded xray-core-rs)
           Exec=/usr/local/bin/wbear-vpn-rs
           Terminal=false
           Type=Application
@@ -98,14 +115,17 @@ jobs:
           Priority: optional
           Architecture: amd64
           Maintainer: izliliput-dev <https://github.com/izliliput-dev/WBear-client>
-          Description: WBear. VPN - Rust + Slint Material You VPN client powered by sing-box
+          Description: WBear. VPN - 100% Rust + Slint Material You VPN client powered by embedded xray-core-rs
           EOF
 
           cat > "${DEB_ROOT}/DEBIAN/postinst" <<'EOF'
           #!/bin/sh
           set -e
+          if command -v ldconfig >/dev/null 2>&1; then
+            ldconfig || true
+          fi
           if command -v setcap >/dev/null 2>&1; then
-            setcap 'cap_net_bind_service,cap_net_admin=ep' /opt/wbear-vpn/resources/bin/sing-box || true
+            setcap 'cap_net_bind_service,cap_net_admin=eip' /opt/wbear-vpn/wbear-vpn-rs || true
           fi
           if command -v update-desktop-database >/dev/null 2>&1; then
             update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
@@ -134,16 +154,15 @@ jobs:
       - name: Cache Cargo registry & build
         uses: Swatinem/rust-cache@v2
 
-      - name: Download sing-box for Windows
+      - name: Build patched xray_ffi.dll
         shell: pwsh
         run: |
-          $ver = $env:SINGBOX_VERSION
-          $url = "https://github.com/SagerNet/sing-box/releases/download/v$ver/sing-box-$ver-windows-amd64.zip"
-          Invoke-WebRequest -Uri $url -OutFile sing-box.zip
-          Expand-Archive -Path sing-box.zip -DestinationPath sing-box-ext -Force
+          git clone --depth 1 --branch "$env:XRAY_RUST_TAG" https://github.com/aimalygin/xray-rust.git C:\xray-rust
+          python scripts\patch_xray_rust.py C:\xray-rust
+          cargo build --release --locked -p xray-ffi --manifest-path C:\xray-rust\Cargo.toml
           New-Item -ItemType Directory -Force -Path "resources\bin" | Out-Null
-          Copy-Item -Force "sing-box-ext\sing-box-$ver-windows-amd64\sing-box.exe" "resources\bin\sing-box.exe"
-          Remove-Item -Recurse -Force sing-box.zip, sing-box-ext
+          Copy-Item -Force C:\xray-rust\target\release\xray_ffi.dll resources\bin\xray_ffi.dll
+          Copy-Item -Force C:\xray-rust\target\release\xray_ffi.dll.lib resources\bin\xray_ffi.lib
 
       - name: Build release binary
         run: cargo build --release --locked
@@ -161,9 +180,11 @@ jobs:
           }
           $version = $tag.TrimStart("v")
 
-          New-Item -ItemType Directory -Force -Path "out", "dist-win\resources\bin" | Out-Null
+          New-Item -ItemType Directory -Force -Path "out", "dist-win\resources\bin", "dist-win\scripts" | Out-Null
           Copy-Item -Force "target\release\wbear-vpn-rs.exe" "dist-win\wbear-vpn-rs.exe"
-          Copy-Item -Force "resources\bin\sing-box.exe" "dist-win\resources\bin\sing-box.exe"
+          Copy-Item -Force "resources\bin\xray_ffi.dll" "dist-win\xray_ffi.dll"
+          Copy-Item -Force "resources\bin\xray_ffi.dll" "dist-win\resources\bin\xray_ffi.dll"
+          Copy-Item -Force "scripts\patch_xray_rust.py" "dist-win\scripts\patch_xray_rust.py"
           Copy-Item -Force "packaging\windows\install.ps1" "dist-win\install.ps1"
           Copy-Item -Force "README.md" "dist-win\README.md"
 

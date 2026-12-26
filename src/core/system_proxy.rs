@@ -1,5 +1,6 @@
 use std::process::Command;
 
+#[allow(dead_code)]
 pub fn enable_system_proxy(listen: &str, port: u16, route_local: bool) {
     enable_system_proxy_split(listen, port, port, route_local);
 }

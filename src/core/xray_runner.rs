@@ -11,6 +11,7 @@ use tokio::sync::Mutex;
 use super::storage::{atomic_write_private, get_app_data_dir};
 use super::types::ConnectionStatus;
 
+#[allow(dead_code)]
 pub fn get_xray_binary_path() -> PathBuf {
     let bin_name = if cfg!(target_os = "windows") {
         "xray-rust.exe"
@@ -38,15 +39,18 @@ pub fn get_xray_binary_path() -> PathBuf {
     PathBuf::from(bin_name)
 }
 
+#[allow(dead_code)]
 pub fn get_xray_config_path() -> PathBuf {
     get_app_data_dir().join("xray-config.json")
 }
 
+#[allow(dead_code)]
 pub struct XrayRunner {
     child: Arc<Mutex<Option<Child>>>,
     monitor_abort: Arc<Mutex<Option<tokio::task::AbortHandle>>>,
 }
 
+#[allow(dead_code)]
 impl XrayRunner {
     pub fn new() -> Self {
         Self {
